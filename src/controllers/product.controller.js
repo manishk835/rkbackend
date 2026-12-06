@@ -1,6 +1,8 @@
 // src/controllers/product.controller.js
 
 const Product = require("../models/Product");
+const Inventory = require("../models/MarketplaceModels").Inventory;
+const syncInventory = async (product) => Promise.all((product.variants || []).map(v => Inventory.findOneAndUpdate({product:product._id,variantSku:v.sku},{ $set:{seller:product.seller,available:v.stock}, $setOnInsert:{reserved:0,lowStockThreshold:product.lowStockThreshold||5} },{upsert:true,new:true,setDefaultsOnInsert:true})));
 const Category = require("../models/Category");
 const slugify = require("slugify");
 
@@ -139,6 +141,8 @@ exports.createProduct = async (req, res) => {
       seller: req.user._id,
     });
 
+    await syncInventory(product);
+
     return res.status(201).json({
       message: "Product created",
       product,
@@ -228,6 +232,8 @@ exports.updateProduct = async (req, res) => {
         message: "Product not found or unauthorized",
       });
     }
+
+    await syncInventory(product);
 
     return res.json({
       message: "Product updated",
@@ -436,217 +442,44 @@ exports.getProductById = async (
    GET PRODUCTS BY CATEGORY
 ====================================================== */
 
-exports.getProductsByCategory =
-  async (req, res) => {
-    try {
-
-      const { category } = req.params;
-
-      const {
-        type,
-        sort,
-        brand,
-        minPrice,
-        maxPrice,
-        rating,
-      } = req.query;
-
-      /* ================= FILTER ================= */
-
-      const filter = {
-        category: category.toLowerCase(),
-
-        isActive: true,
-        isApproved: true,
-        isDeleted: false,
-      };
-
-      if (type) {
-        filter.subCategory = {
-          $in: type.split(","),
-        };
-      }
-
-      if (brand) {
-        filter.brand = {
-          $in: brand.split(","),
-        };
-      }
-
-      if (req.query.attributes) {
-
-        const attrs = JSON.parse(
-          req.query.attributes
-        );
-
-        Object.keys(attrs).forEach(
-          (key) => {
-            filter[
-              `variants.attributes.${key}`
-            ] = {
-              $in: attrs[key],
-            };
-          }
-        );
-      }
-
-      if (minPrice || maxPrice) {
-
-        filter.price = {};
-
-        if (minPrice) {
-          filter.price.$gte =
-            Number(minPrice);
-        }
-
-        if (maxPrice) {
-          filter.price.$lte =
-            Number(maxPrice);
-        }
-      }
-
-      if (rating) {
-        filter.rating = {
-          $gte: Number(rating),
-        };
-      }
-
-      /* ================= SORT ================= */
-
-      let sortQuery = {
-        createdAt: -1,
-      };
-
-      if (sort === "az") {
-        sortQuery = {
-          title: 1,
-          name: 1,
-        };
-      }
-
-      if (sort === "price-low") {
-        sortQuery = { price: 1 };
-      }
-
-      if (sort === "price-high") {
-        sortQuery = { price: -1 };
-      }
-
-      if (sort === "rating") {
-        sortQuery = { rating: -1 };
-      }
-
-      /* ================= PRODUCTS ================= */
-
-      const products =
-        await Product.find(filter)
-          .select(
-            "-variants.sku -__v"
-          )
-          .sort(sortQuery);
-
-      /* ================= FILTER DATA ================= */
-
-      const baseMatch = {
-        category:
-          category.toLowerCase(),
-
-        isActive: true,
-        isApproved: true,
-        isDeleted: false,
-      };
-
-      const brands =
-        await Product.aggregate([
-          { $match: baseMatch },
-
-          {
-            $group: {
-              _id: "$brand",
-              count: {
-                $sum: 1,
-              },
-            },
-          },
-
-          {
-            $sort: { _id: 1 },
-          },
-        ]);
-
-      const subCategories =
-        await Product.aggregate([
-          { $match: baseMatch },
-
-          {
-            $group: {
-              _id: "$subCategory",
-              count: {
-                $sum: 1,
-              },
-            },
-          },
-
-          {
-            $sort: { _id: 1 },
-          },
-        ]);
-
-      const priceAgg =
-        await Product.aggregate([
-          { $match: baseMatch },
-
-          {
-            $group: {
-              _id: null,
-
-              minPrice: {
-                $min: "$price",
-              },
-
-              maxPrice: {
-                $max: "$price",
-              },
-            },
-          },
-        ]);
-
-      return res.json({
-        products,
-
-        filters: {
-          brands,
-          subCategories,
-
-          ratings: [
-            5,
-            4,
-            3,
-            2,
-            1,
-          ],
-
-          priceRange:
-            priceAgg[0] || {
-              minPrice: 0,
-              maxPrice: 0,
-            },
-        },
-      });
-
-    } catch (error) {
-
-      console.error(
-        "Get Products By Category Error:",
-        error
-      );
-
-      return res.status(500).json({
-        products: [],
-        filters: {},
-      });
+exports.getProductsByCategory = async (req,res) => {
+  try {
+    const category=String(req.params.category||"").toLowerCase();
+    const page=Math.max(1,parseInt(req.query.page,10)||1);
+    const limit=Math.max(1,Math.min(60,parseInt(req.query.limit,10)||24));
+    const filter={category,isActive:true,isApproved:true,isDeleted:false};
+    if(req.query.type) filter.subCategory={$in:String(req.query.type).split(",").slice(0,20)};
+    if(req.query.brand) filter.brand={$in:String(req.query.brand).split(",").slice(0,30)};
+    if(req.query.available==="true") filter.totalStock={$gt:0};
+    if(req.query.minPrice!==undefined||req.query.maxPrice!==undefined){
+      filter.price={};
+      const min=Number(req.query.minPrice),max=Number(req.query.maxPrice);
+      if(req.query.minPrice!==undefined&&Number.isFinite(min)&&min>=0)filter.price.$gte=min;
+      if(req.query.maxPrice!==undefined&&Number.isFinite(max)&&max>=0)filter.price.$lte=max;
     }
-  };
+    if(req.query.rating!==undefined){const rating=Number(req.query.rating);if(Number.isFinite(rating)&&rating>=1&&rating<=5)filter.rating={$gte:rating};}
+    if(req.query.attributes){
+      let attrs;try{attrs=JSON.parse(req.query.attributes)}catch{return res.status(400).json({success:false,message:"Invalid attributes filter"});}
+      for(const key of ["size","color"]){if(attrs[key]){const values=Array.isArray(attrs[key])?attrs[key]:[attrs[key]];filter["variants.attributes."+key]={$in:values.slice(0,20).map(String)};}}
+    }
+    const sortMap={"price-low":{price:1},"price-high":{price:-1},"rating":{rating:-1},"popularity":{purchases:-1,views:-1},"newest":{createdAt:-1},"az":{title:1,name:1}};
+    const sortQuery=sortMap[req.query.sort]||{createdAt:-1};
+    const skip=(page-1)*limit;
+    const [products,total,brands,subCategories,priceAgg]=await Promise.all([
+      Product.find(filter).select("-__v").sort(sortQuery).skip(skip).limit(limit).lean(),
+      Product.countDocuments(filter),
+      Product.aggregate([{$match:{category,isActive:true,isApproved:true,isDeleted:false}},{$group:{_id:"$brand",count:{$sum:1}}},{$sort:{_id:1}}]),
+      Product.aggregate([{$match:{category,isActive:true,isApproved:true,isDeleted:false}},{$group:{_id:"$subCategory",count:{$sum:1}}},{$sort:{_id:1}}]),
+      Product.aggregate([{$match:{category,isActive:true,isApproved:true,isDeleted:false}},{$group:{_id:null,minPrice:{$min:"$price"},maxPrice:{$max:"$price"}}}])
+    ]);
+    const sizes=new Set(),colors=new Set();
+    products.forEach(p=>(p.variants||[]).forEach(v=>{const a=v.attributes||{};if(a.size)sizes.add(String(a.size));if(a.color)colors.add(String(a.color));}));
+    return res.json({success:true,products,total,pagination:{page,limit,totalPages:Math.ceil(total/limit)},filters:{brands,subCategories,sizes:[...sizes].map(_id=>({_id})),colors:[...colors].map(_id=>({_id})),ratings:[5,4,3,2,1],priceRange:priceAgg[0]||{minPrice:0,maxPrice:0}}});
+  } catch(error) {
+    console.error("Get Products By Category Error:",error);
+    return res.status(500).json({success:false,message:"Unable to load category products",products:[],filters:{}});
+  }
+};
 
 /* ======================================================
    SEARCH PRODUCTS
