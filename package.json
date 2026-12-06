@@ -5,7 +5,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
-    "check": "node --check src/index.js && node --check src/controllers/marketplace.controller.js && node --check src/routes/marketplace.routes.js"
+    "check": "find src -type f -name '*.js' -print0 | xargs -0 -n1 node --check"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
