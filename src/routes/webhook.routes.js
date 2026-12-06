@@ -40,7 +40,9 @@ router.post("/razorpay",async(req,res)=>{
           await order.save();
           await Payment.findOneAndUpdate({providerOrderId:paymentEntity.order_id},{$set:{order:order._id,user:order.user,provider:"razorpay",providerPaymentId:paymentEntity.id,amount:Number(paymentEntity.amount)/100,currency:"INR",status:"captured",method:paymentEntity.method,metadata:{cancelledOrderCapture:true,manualRefundReviewRequired:true}},$addToSet:{webhookEventIds:event.id}},{upsert:true,new:true,setDefaultsOnInsert:true});
         }else if(order.paymentStatus==="PAID"&&String(order.razorpay?.paymentId)!==String(paymentEntity.id)){
-          await Payment.create({order:order._id,user:order.user,provider:"razorpay",providerOrderId:paymentEntity.order_id,providerPaymentId:paymentEntity.id,amount:Number(paymentEntity.amount)/100,currency:"INR",status:"captured",method:paymentEntity.method,signatureVerified:false,metadata:{duplicatePayment:true,manualRefundReviewRequired:true},webhookEventIds:[event.id]});
+          const duplicateRecord=await Payment.findOne({providerPaymentId:paymentEntity.id});
+          if(duplicateRecord){duplicateRecord.webhookEventIds.addToSet(event.id);await duplicateRecord.save();}
+          else await Payment.create({order:order._id,user:order.user,provider:"razorpay",providerOrderId:paymentEntity.order_id,providerPaymentId:paymentEntity.id,amount:Number(paymentEntity.amount)/100,currency:"INR",status:"captured",method:paymentEntity.method,signatureVerified:false,metadata:{duplicatePayment:true,manualRefundReviewRequired:true},webhookEventIds:[event.id]});
           order.paymentLogs.push({event:"payment.duplicate_capture_review",payload:{paymentId:paymentEntity.id,webhookEventId:event.id}});
           await order.save();
         }else{
