@@ -170,7 +170,7 @@ router.post(
    🔒 AUTH REQUIRED
 ====================================================== */
 
-router.use(adminAuth);
+router.use(adminAuth, requireCsrf);
 
 /* LOGOUT */
 router.post(
