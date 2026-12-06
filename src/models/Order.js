@@ -362,6 +362,10 @@ const OrderSchema =
         type: Date,
       },
 
+      stockRestoredAt: {
+        type: Date,
+      },
+
       cancelledAt: {
         type: Date,
       },
