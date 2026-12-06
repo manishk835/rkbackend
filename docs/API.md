@@ -159,7 +159,7 @@ All endpoints below are mounted under `/api/admin`. They require the dedicated `
 | GET/GET/PATCH/POST | `/admin/control/orders`, `/orders/:id`, `/orders/:id/status`, `/orders/:id/cancel` | orders.manage | Filter orders, view payment/return details, advance valid fulfilment transitions and cancel eligible unshipped orders |
 | GET | `/admin/control/finance/summary`, `/finance/payments` | finance.read | Payment status, refund totals and delivered-line commission summary |
 | GET/PATCH | `/admin/control/finance/withdrawals`, `/finance/withdrawals/:id` | payouts.manage | Review, approve, reject and mark seller payouts paid |
-| GET/PATCH | `/admin/control/returns`, `/returns/:id` | returns.manage | Return review and status transitions; refund status must follow the payment refund workflow |
+| GET/PATCH/POST | `/admin/control/returns`, `/returns/:id`, `/returns/:id/refund` | returns.manage | Return review, received-item confirmation and provider-confirmed Razorpay refund |
 | GET/POST/PATCH/DELETE | `/admin/control/banners` | website.manage | Homepage and category banner management |
 | GET/POST/PATCH | `/admin/control/coupons` | coupons.manage | Promotional coupon management |
 | GET | `/admin/control/permissions` | system.manage | Server-defined Super Admin permission catalogue |
@@ -175,7 +175,7 @@ The current deployment deliberately supports one privileged role: Super Admin (s
 - Product removal is a soft delete.
 - Seller suspension/rejection revokes existing sessions by incrementing the user's token version.
 - Order fulfilment uses valid forward transitions and synchronizes order-line statuses.
-- Cancellation and return/refund are not simulated by changing an order status; use the dedicated cancellation and payment refund workflows.
+- Order cancellation is limited to unshipped orders; a captured Razorpay payment is refunded before stock is restored. Paid non-Razorpay orders require separately confirmed manual refunds.\n- Return refunds are available only after the returned item is marked received; Razorpay must confirm the partial/full refund before inventory is restored and the return is marked refunded. COD/manual refunds are not falsely marked as provider-refunded.
 - Inventory adjustments require a product, SKU, non-zero integer delta and reason; each adjustment is recorded.
 - Payouts can only be marked paid after approval. Marking paid is an administrative record and must follow actual off-platform bank/UPI transfer confirmation.
 - Notification broadcasts are capped at 5,000 recipients per request.
