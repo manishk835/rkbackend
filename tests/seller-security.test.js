@@ -1,7 +1,7 @@
 process.env.JWT_SECRET = process.env.JWT_SECRET || "rkfashion-test-secret-not-for-production";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { requireRole, approvedSeller } = require("../src/middlewares/auth.middleware");
+const { requireRole, approvedSeller, protect } = require("../src/middlewares/auth.middleware");
 const router = require("../src/routes/seller.routes");
 const sellerController = require("../src/controllers/seller.controller");
 const marketplace = require("../src/models/MarketplaceModels");
@@ -37,9 +37,9 @@ test("every seller API route is protected by auth, seller role and approval midd
   const routes=router.stack.filter(layer=>layer.route);
   assert.ok(routes.length>=20,"expected complete seller route set");
   for(const layer of routes){
-    const names=layer.route.stack.map(item=>item.handle.name);
-    assert.ok(names.includes("exports.protect"),layer.route.path+" missing protect");
-    assert.ok(names.includes("exports.approvedSeller"),layer.route.path+" missing approvedSeller");
+    const handlers=layer.route.stack.map(item=>item.handle);
+    assert.ok(handlers.includes(protect),layer.route.path+" missing protect");
+    assert.ok(handlers.includes(approvedSeller),layer.route.path+" missing approvedSeller");
   }
 });
 
