@@ -22,10 +22,8 @@ const rateLimit = require(
   "express-rate-limit"
 );
 
-const cookieParser =
-  require(
-    "cookie-parser"
-  );
+const cookieParser = require("cookie-parser");
+const { requireCsrf } = require("./middlewares/csrf.middleware");
 
 const morgan = require(
   "morgan"
@@ -107,9 +105,8 @@ app.use(
   })
 );
 
-app.use(
-  cookieParser()
-);
+app.use(cookieParser());
+app.use(requireCsrf);
 
 /* ======================================================
    PASSPORT
@@ -204,7 +201,8 @@ app.use(
     allowedHeaders:
       [
         "Content-Type",
-        "Authorization",\n      "X-CSRF-Token",
+        "Authorization",
+        "X-CSRF-Token",
       ],
   })
 );
