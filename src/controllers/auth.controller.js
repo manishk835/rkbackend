@@ -515,6 +515,15 @@ exports.login =
         });
       }
 
+      // Role is loaded from MongoDB; request-supplied role is ignored.
+      if (req.path === "/seller-login") {
+        if (user.role !== "seller" || user.sellerStatus !== "approved") {
+          return res.status(403).json({ message: "Approved seller account required" });
+        }
+      } else if (user.role === "admin" || user.role === "seller") {
+        return res.status(403).json({ message: "Use the correct account portal" });
+      }
+
       /* ================= GOOGLE LOGIN CHECK ================= */
 
       if (
