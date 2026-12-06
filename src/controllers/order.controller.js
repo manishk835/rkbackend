@@ -1145,11 +1145,13 @@ exports.adminCancelOrder = async (req,res) => {
     if(order.paymentStatus==="PAID" && order.paymentMethod==="RAZORPAY"){
       const existingPayment=await Payment.findOne({order:order._id});
       const paymentRefunded=existingPayment?.status==="refunded" && Number(existingPayment.refundAmount)>=Number(order.totalAmount);
+      let cancellationRefundId=existingPayment?.metadata?.lastRefundId;
       if(!paymentRefunded){
         if(!order.razorpay?.paymentId) return res.status(409).json({success:false,message:"Captured payment reference is missing; order was not cancelled"});
         let providerRefund;
         try { providerRefund=await razorpay.payments.refund(order.razorpay.paymentId,{amount:Math.round(Number(order.totalAmount)*100)}); }
         catch(refundError){console.error("Admin order refund failed:",refundError.message);return res.status(502).json({success:false,message:"Payment refund could not be confirmed. The order remains active."});}
+        cancellationRefundId=providerRefund.id;
         order.paymentLogs.push({event:"admin.cancellation.refund.processed",payload:{refundId:providerRefund.id,amount:Number(order.totalAmount)}});
       }
       order.paymentStatus="REFUNDED";
@@ -1157,7 +1159,7 @@ exports.adminCancelOrder = async (req,res) => {
       const payment=existingPayment||new Payment({order:order._id,user:order.user,provider:"razorpay",providerPaymentId:order.razorpay.paymentId,amount:order.totalAmount});
       payment.refundAmount=Number(order.totalAmount);
       payment.status="refunded";
-      payment.metadata={...(payment.metadata||{}),refundIds:[...new Set([...(payment.metadata?.refundIds||[]),providerRefund.id])],lastRefundId:providerRefund.id,adminCancellation:true};
+      payment.metadata={...(payment.metadata||{}),refundIds:[...new Set([...(payment.metadata?.refundIds||[]),...(cancellationRefundId?[cancellationRefundId]:[])])],lastRefundId:cancellationRefundId||payment.metadata?.lastRefundId,adminCancellation:true};
       await payment.save();
     } else if(order.paymentStatus==="PAID") {
       return res.status(409).json({success:false,message:"This paid order requires a separately confirmed manual refund before cancellation"});
