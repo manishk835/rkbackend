@@ -1093,10 +1093,7 @@ exports.changePassword =
         });
       }
 
-      if (
-        newPassword.length <
-        8
-      ) {
+      if (typeof newPassword !== "string" || newPassword.length < 8) {
         return res.status(400).json({
           message:
             "Password must be at least 8 characters",
@@ -1106,15 +1103,17 @@ exports.changePassword =
       user.password =
         newPassword;
 
-      user.tokenVersion += 1;
+      user.tokenVersion = (user.tokenVersion || 0) + 1;
 
       await user.save();
+      res.clearCookie("token", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/" });
+      clearCsrfCookie(res);
 
       return res.json({
         success: true,
 
         message:
-          "Password updated successfully",
+          "Password updated successfully. Please sign in again.",
       });
 
     } catch (err) {
