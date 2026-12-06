@@ -179,3 +179,23 @@ The current deployment deliberately supports one privileged role: Super Admin (s
 - Inventory adjustments require a product, SKU, non-zero integer delta and reason; each adjustment is recorded.
 - Payouts can only be marked paid after approval. Marking paid is an administrative record and must follow actual off-platform bank/UPI transfer confirmation.
 - Notification broadcasts are capped at 5,000 recipients per request.
+
+
+## Indian checkout and Razorpay test payments
+
+### Checkout contract
+- `POST /api/orders` requires an authenticated customer and an `Idempotency-Key` header (16–100 characters). Replaying the same key for the same customer returns the original order rather than reserving stock or creating a second order.
+- The server reloads every product and active SKU, validates stock and calculates line prices, delivery fee (₹49 below ₹999; free from ₹999), coupon eligibility, discount and final payable amount. Client totals are display-only.
+- Coupon preview uses authenticated `POST /api/coupons/validate`; the final coupon validation and usage reservation occur again inside the order transaction.
+- COD creates an order and a COD payment ledger entry. Razorpay checkout creates a pending order and a provider payment order separately.
+- `POST /api/orders/razorpay/create` reuses a pending provider order and serializes concurrent initializations. It returns only the publishable test key ID.
+- `POST /api/orders/razorpay/verify` verifies the HMAC signature with timing-safe comparison and fetches the payment from Razorpay. The order is marked paid only after Razorpay reports `captured` with matching order ID, INR currency and exact amount. Authorized/pending payments are not marked successful.
+- `POST /api/webhook/razorpay` consumes raw request bytes before JSON parsing, verifies `X-Razorpay-Signature`, persists webhook event IDs and reconciles captured, authorized, failed and processed-refund events idempotently.
+- Payment records are stored in the Payment collection. Order status/payment status and the customer order detail page expose delivery tracking and payment retry for unpaid Razorpay orders.
+- Duplicate captured payments for one order are flagged for manual refund reconciliation; the platform does not silently mark them as normal successful orders.
+
+### Test-mode safety
+- Razorpay API calls are disabled unless `RAZORPAY_MODE=test`, the key ID begins with `rzp_test_`, and a key secret is configured.
+- Set a separate Razorpay test webhook secret and configure the dashboard webhook URL to `/api/webhook/razorpay` with payment.authorized, payment.captured, payment.failed, refund.processed and refund.failed events.
+- No live credentials or automatic live-mode switch are included. Never set live credentials in this feature branch. Production payments must remain disabled until staging checkout, webhook retries, duplicate requests, payment failures, refunds and COD order workflows have passed.
+- Razorpay Checkout presents the payment instruments enabled for the merchant account, including UPI, cards, net banking and other enabled instruments. The application never collects or stores card/UPI credentials itself.
