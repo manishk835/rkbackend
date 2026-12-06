@@ -1569,9 +1569,9 @@ exports.adminRefundReturn = async (req,res) => {
         if(!finalized.matchedCount) throw new Error("Return request was already finalized");
       }
     });
-    await request.reload?.();\n    try{await Notification.create({user:request.user,title:"Return refund processed",message:"Your return refund of INR "+amount+" has been processed.",type:"payment",link:"/account/orders",data:{orderId:order._id,returnRequestId:request._id,refundId}});}catch(notificationError){console.error("Return refund notification failed:",notificationError.message);}
+    const finalizedRequest=await ReturnRequest.findById(request._id);\n    try{await Notification.create({user:finalizedRequest.user,title:"Return refund processed",message:"Your return refund of INR "+amount+" has been processed.",type:"payment",link:"/account/orders",data:{orderId:order._id,returnRequestId:request._id,refundId}});}catch(notificationError){console.error("Return refund notification failed:",notificationError.message);}
     try{await AdminLog.create({admin:req.user._id,action:"RETURN_REFUNDED",ip:req.ip,userAgent:req.get("user-agent"),method:req.method,endpoint:req.originalUrl,statusCode:200,metadata:{returnRequestId:request._id,orderId:order._id,refundId,amount}});}catch(logError){console.error("Return refund audit failed:",logError.message);}
-    return res.json({success:true,returnRequest:request,refund:{id:refundId,amount,cumulativeRefund:cumulative}});
+    return res.json({success:true,returnRequest:finalizedRequest,refund:{id:refundId,amount,cumulativeRefund:cumulative}});
   }catch(error){
     console.error("Admin return refund error:",error);
     return res.status(500).json({success:false,message:"Refund reference was preserved if already confirmed; retry the request to reconcile payment ledger and stock safely"});
