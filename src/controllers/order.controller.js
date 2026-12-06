@@ -953,6 +953,7 @@ exports.createRazorpayOrder = async (req,res) => {
     if(!order)return res.status(404).json({success:false,message:"Order not found"});
     if(order.paymentMethod!=="RAZORPAY")return res.status(409).json({success:false,message:"This order is not configured for online payment"});
     if(order.paymentStatus==="PAID")return res.status(409).json({success:false,message:"Order is already paid"});
+    if(order.paymentStatus==="AUTHORIZED")return res.status(409).json({success:false,message:"Payment is authorized and awaiting capture confirmation. Please check order status before retrying."});
     if(order.status==="Cancelled")return res.status(409).json({success:false,message:"Cancelled orders cannot be paid"});
     let existing=await Payment.findOne({order:order._id,provider:"razorpay",status:"created",providerOrderId:{$exists:true}}).sort({createdAt:-1});
     let rpOrder;
