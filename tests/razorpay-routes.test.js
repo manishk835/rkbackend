@@ -8,6 +8,7 @@ test("customer payment routes use authenticated customer access",()=>{
   const routes=fs.readFileSync(path.join(root,"src/routes/order.routes.js"),"utf8");
   assert.match(routes,/\/razorpay\/create[\s\S]*?\.\.\.customerAccess/);
   assert.match(routes,/\/razorpay\/verify[\s\S]*?\.\.\.customerAccess/);
+  assert.match(routes,/\/razorpay\/config[\s\S]*?\.\.\.customerAccess/);
   assert.match(routes,/router\.post\([\s\S]*?\.\.\.customerAccess[\s\S]*?createOrder/);
 });
 
