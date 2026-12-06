@@ -1459,46 +1459,74 @@ exports.getOrderById = async (req, res) => {
 /* ======================================================
    SUPER ADMIN — CANCEL ORDER WITH PAYMENT / STOCK SAFEGUARDS
 ====================================================== */
+
 exports.adminCancelOrder = async (req,res) => {
+  let session;
   try {
     if(!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({success:false,message:"Invalid order id"});
-    const order=await Order.findById(req.params.id);
+    let order=await Order.findById(req.params.id);
     if(!order) return res.status(404).json({success:false,message:"Order not found"});
+    if(order.status==="Cancelled") return res.status(409).json({success:false,message:"Order is already cancelled"});
     if(!["Pending","Confirmed","Packed"].includes(order.status)) return res.status(409).json({success:false,message:"Only unshipped orders can be cancelled by this workflow"});
+
     if(order.paymentStatus==="PAID" && order.paymentMethod==="RAZORPAY"){
-      if(!order.razorpay?.paymentId) return res.status(409).json({success:false,message:"Captured payment reference is missing; order was not cancelled"});
-      try {
-        const refund=await razorpay.payments.refund(order.razorpay.paymentId,{amount:Math.round(Number(order.totalAmount)*100)});
-        order.paymentLogs.push({event:"admin.refund.processed",payload:refund});
-        order.paymentStatus="REFUNDED";
-        await Payment.findOneAndUpdate({order:order._id},{$set:{status:"refunded",refundAmount:Number(order.totalAmount),"metadata.adminRefundId":refund.id}});
-      } catch(refundError) {
-        console.error("Admin order refund failed:",refundError.message);
-        return res.status(502).json({success:false,message:"Payment refund could not be confirmed. The order remains active."});
+      const existingPayment=await Payment.findOne({order:order._id});
+      const paymentRefunded=existingPayment?.status==="refunded" && Number(existingPayment.refundAmount)>=Number(order.totalAmount);
+      if(!paymentRefunded){
+        if(!order.razorpay?.paymentId) return res.status(409).json({success:false,message:"Captured payment reference is missing; order was not cancelled"});
+        let providerRefund;
+        try { providerRefund=await razorpay.payments.refund(order.razorpay.paymentId,{amount:Math.round(Number(order.totalAmount)*100)}); }
+        catch(refundError){console.error("Admin order refund failed:",refundError.message);return res.status(502).json({success:false,message:"Payment refund could not be confirmed. The order remains active."});}
+        order.paymentLogs.push({event:"admin.cancellation.refund.processed",payload:{refundId:providerRefund.id,amount:Number(order.totalAmount)}});
       }
+      order.paymentStatus="REFUNDED";
+      await order.save();
+      const payment=existingPayment||new Payment({order:order._id,user:order.user,provider:"razorpay",providerPaymentId:order.razorpay.paymentId,amount:order.totalAmount});
+      payment.refundAmount=Number(order.totalAmount);
+      payment.status="refunded";
+      payment.metadata={...(payment.metadata||{}),adminCancellation:true};
+      await payment.save();
     } else if(order.paymentStatus==="PAID") {
       return res.status(409).json({success:false,message:"This paid order requires a separately confirmed manual refund before cancellation"});
     }
-    await restoreOrderStock(order);
-    order.status="Cancelled";
-    order.cancelledAt=new Date();
-    order.items.forEach(item=>{item.status="Cancelled";});
-    order.statusHistory.push({status:"Cancelled",note:String(req.body?.reason||"Cancelled by Super Admin").slice(0,500),updatedAt:new Date()});
-    await order.save();
-    await OrderItem.updateMany({order:order._id},{$set:{status:"cancelled"}});
-    try { await Notification.create({user:order.user,title:"Order cancelled",message:"Your order "+order.orderNumber+" was cancelled by marketplace support.",type:"order",link:"/account/orders",data:{orderId:order._id}}); } catch(notificationError) { console.error("Order cancellation notification failed:",notificationError.message); }
-    try { await AdminLog.create({admin:req.user._id,action:"ORDER_CANCELLED",ip:req.ip,userAgent:req.get("user-agent"),method:req.method,endpoint:req.originalUrl,statusCode:200,metadata:{orderId:order._id,orderNumber:order.orderNumber,reason:req.body?.reason||""}}); } catch(logError) { console.error("Order cancellation audit failed:",logError.message); }
-    return res.json({success:true,order,message:"Order cancelled; stock restored and any captured Razorpay payment refunded"});
-  } catch(error) {
+
+    session=await mongoose.startSession();
+    await session.withTransaction(async()=>{
+      const current=await Order.findById(order._id).session(session);
+      if(!current) throw new Error("Order disappeared during cancellation");
+      if(current.status==="Cancelled") return;
+      if(!["Pending","Confirmed","Packed"].includes(current.status)) throw new Error("Order is no longer eligible for cancellation");
+      if(!current.stockRestoredAt){
+        for(const item of current.items||[]){
+          const qty=Number(item.quantity)||0;
+          if(!qty) continue;
+          if(!item.variantSku) throw new Error("Order item SKU missing; manual stock reconciliation required");
+          const productUpdate=await Product.updateOne({_id:item.productId,"variants.sku":item.variantSku},{$inc:{"variants.$.stock":qty,totalStock:qty},$set:{inStock:true}},{session});
+          if(!productUpdate.matchedCount) throw new Error("Could not restore stock for "+item.variantSku);
+          await Inventory.findOneAndUpdate(
+            {product:item.productId,variantSku:item.variantSku},
+            {$setOnInsert:{seller:item.seller,lowStockThreshold:5},$inc:{available:qty},$push:{movements:{type:"release",quantity:qty,reason:"Super Admin order cancellation",createdBy:req.user._id}}},
+            {upsert:true,new:true,session}
+          );
+        }
+        current.stockRestoredAt=new Date();
+      }
+      current.status="Cancelled";
+      current.cancelledAt=new Date();
+      current.items.forEach(item=>{item.status="Cancelled";});
+      current.statusHistory.push({status:"Cancelled",note:String(req.body?.reason||"Cancelled by Super Admin").slice(0,500),updatedAt:new Date()});
+      await current.save({session});
+      await OrderItem.updateMany({order:current._id},{$set:{status:"cancelled"}},{session});
+    });
+    const cancelled=await Order.findById(order._id).lean();
+    try{await Notification.create({user:order.user,title:"Order cancelled",message:"Your order "+order.orderNumber+" was cancelled by marketplace support.",type:"order",link:"/account/orders",data:{orderId:order._id}});}catch(notificationError){console.error("Order cancellation notification failed:",notificationError.message);}
+    try{await AdminLog.create({admin:req.user._id,action:"ORDER_CANCELLED",ip:req.ip,userAgent:req.get("user-agent"),method:req.method,endpoint:req.originalUrl,statusCode:200,metadata:{orderId:order._id,orderNumber:order.orderNumber,reason:req.body?.reason||""}});}catch(logError){console.error("Order cancellation audit failed:",logError.message);}
+    return res.json({success:true,order:cancelled,message:"Order cancelled; any captured Razorpay payment was refunded before stock restoration"});
+  }catch(error){
     console.error("Admin cancel order error:",error);
-    return res.status(500).json({success:false,message:"Could not cancel order"});
-  }
+    return res.status(500).json({success:false,message:"Could not complete cancellation; reconcile payment and stock state before retrying"});
+  }finally{if(session)await session.endSession();}
 };
-
-
-/* ======================================================
-   SUPER ADMIN — REFUND RECEIVED RETURN
-====================================================== */
 
 exports.adminRefundReturn = async (req,res) => {
   let session;
