@@ -571,10 +571,10 @@ exports.cancelOrder = async (req, res) => {
         if(paymentRecord){
           paymentRecord.refundAmount=Number(order.totalAmount);
           paymentRecord.status="refunded";
-          paymentRecord.metadata={...(paymentRecord.metadata||{}),lastRefundId:refund.id,cancelledByCustomer:true};
+          paymentRecord.metadata={...(paymentRecord.metadata||{}),refundIds:[...new Set([...(paymentRecord.metadata?.refundIds||[]),refund.id])],lastRefundId:refund.id,cancelledByCustomer:true};
           await paymentRecord.save();
         }else{
-          await Payment.create({order:order._id,user:req.user._id,provider:"razorpay",providerPaymentId:order.razorpay.paymentId,amount:Number(order.totalAmount),refundAmount:Number(order.totalAmount),currency:"INR",status:"refunded",metadata:{lastRefundId:refund.id,cancelledByCustomer:true}});
+          await Payment.create({order:order._id,user:req.user._id,provider:"razorpay",providerPaymentId:order.razorpay.paymentId,amount:Number(order.totalAmount),refundAmount:Number(order.totalAmount),currency:"INR",status:"refunded",metadata:{refundIds:[refund.id],lastRefundId:refund.id,cancelledByCustomer:true}});
         }
         order.paymentLogs.push({event:"refund.processed",payload:{refundId:refund.id,amount:Number(order.totalAmount)}});
 
@@ -1027,7 +1027,7 @@ exports.refundPayment = async (req,res) => {
     const refund=await razorpay.payments.refund(order.razorpay.paymentId,{amount:outstanding,notes:{rk_order_id:String(order._id)}});
     const refundAmount=Number(refund.amount)/100;
     const cumulative=Math.round(((Number(payment?.refundAmount)||0)+refundAmount)*100)/100;
-    if(payment){payment.refundAmount=cumulative;payment.status=cumulative+0.01>=Number(order.totalAmount)?"refunded":"partially_refunded";payment.metadata={...(payment.metadata||{}),lastRefundId:refund.id};await payment.save();}
+    if(payment){payment.refundAmount=cumulative;payment.status=cumulative+0.01>=Number(order.totalAmount)?"refunded":"partially_refunded";payment.metadata={...(payment.metadata||{}),refundIds:[...new Set([...(payment.metadata?.refundIds||[]),refund.id])],lastRefundId:refund.id};await payment.save();}
     order.paymentStatus=cumulative+0.01>=Number(order.totalAmount)?"REFUNDED":"PARTIALLY_REFUNDED";
     order.paymentLogs.push({event:"refund.processed",payload:{refundId:refund.id,amount:refundAmount}});
     if(order.status!=="Cancelled")order.status="Cancelled";
@@ -1157,7 +1157,7 @@ exports.adminCancelOrder = async (req,res) => {
       const payment=existingPayment||new Payment({order:order._id,user:order.user,provider:"razorpay",providerPaymentId:order.razorpay.paymentId,amount:order.totalAmount});
       payment.refundAmount=Number(order.totalAmount);
       payment.status="refunded";
-      payment.metadata={...(payment.metadata||{}),adminCancellation:true};
+      payment.metadata={...(payment.metadata||{}),refundIds:[...new Set([...(payment.metadata?.refundIds||[]),providerRefund.id])],lastRefundId:providerRefund.id,adminCancellation:true};
       await payment.save();
     } else if(order.paymentStatus==="PAID") {
       return res.status(409).json({success:false,message:"This paid order requires a separately confirmed manual refund before cancellation"});
@@ -1169,7 +1169,7 @@ exports.adminCancelOrder = async (req,res) => {
       if(ledger.status!=="refunded"||Number(ledger.refundAmount)<Number(order.totalAmount)){
         ledger.status="refunded";
         ledger.refundAmount=Number(order.totalAmount);
-        ledger.metadata={...(ledger.metadata||{}),adminCancellation:true};
+        ledger.metadata={...(ledger.metadata||{}),refundIds:[...new Set([...(ledger.metadata?.refundIds||[]),...(order.paymentLogs||[]).map(log=>log.payload?.refundId).filter(Boolean)])],adminCancellation:true};
         await ledger.save();
       }
     }
