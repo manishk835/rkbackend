@@ -1494,3 +1494,40 @@ exports.adminCancelOrder = async (req,res) => {
     return res.status(500).json({success:false,message:"Could not cancel order"});
   }
 };
+
+
+/* ======================================================
+   SUPER ADMIN — REFUND RECEIVED RETURN
+====================================================== */
+exports.adminRefundReturn = async (req,res) => {
+  try {
+    if(!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({success:false,message:"Invalid return request id"});
+    const request=await ReturnRequest.findById(req.params.id);
+    if(!request) return res.status(404).json({success:false,message:"Return request not found"});
+    if(request.status!=="received") return res.status(409).json({success:false,message:"Mark the returned item as received before refunding"});
+    const order=await Order.findById(request.order);
+    if(!order) return res.status(404).json({success:false,message:"Order not found"});
+    if(order.paymentMethod!=="RAZORPAY"||!order.razorpay?.paymentId||!["PAID","REFUNDED"].includes(order.paymentStatus)) return res.status(409).json({success:false,message:"This payment requires a separately confirmed manual refund; automated refund was not attempted"});
+    const item=order.items.find(x=>String(x.productId)===String(request.product)&&String(x.variantSku)===String(request.variantSku));
+    if(!item||request.quantity>item.quantity) return res.status(409).json({success:false,message:"Return quantity does not match the purchased order line"});
+    const amount=Math.round(Number(item.price)*Number(request.quantity)*100)/100;
+    if(!Number.isFinite(amount)||amount<=0) return res.status(422).json({success:false,message:"Refund amount could not be calculated"});
+    const payment=await Payment.findOne({order:order._id});
+    const previousRefund=Number(payment?.refundAmount)||0;
+    if(previousRefund+amount>Number(order.totalAmount)+0.01) return res.status(409).json({success:false,message:"Cumulative refunds cannot exceed the order amount"});
+    let refund;
+    try { refund=await razorpay.payments.refund(order.razorpay.paymentId,{amount:Math.round(amount*100)}); }
+    catch(refundError){console.error("Return refund failed:",refundError.message);return res.status(502).json({success:false,message:"Payment provider did not confirm the refund; return remains received"});}
+    const refundedTotal=Math.round((previousRefund+amount)*100)/100;
+    if(payment){payment.refundAmount=refundedTotal;payment.status=refundedTotal+0.01>=Number(order.totalAmount)?"refunded":"partially_refunded";payment.metadata=payment.metadata||{};payment.metadata.lastRefundId=refund.id;await payment.save();}
+    order.paymentLogs.push({event:"return.refund.processed",payload:{refundId:refund.id,amount,returnRequestId:request._id}});
+    if(refundedTotal+0.01>=Number(order.totalAmount))order.paymentStatus="REFUNDED";
+    await order.save();
+    await Product.updateOne({_id:request.product,"variants.sku":request.variantSku},{$inc:{"variants.$.stock":request.quantity,totalStock:request.quantity}});
+    await syncSkuStock(request.product,request.variantSku);
+    request.status="refunded";request.processedAt=new Date();request.resolution="Razorpay refund "+refund.id+" for INR "+amount;await request.save();
+    try{await Notification.create({user:request.user,title:"Return refund processed",message:"Your return refund of INR "+amount+" has been processed.",type:"payment",link:"/account/orders",data:{orderId:order._id,returnRequestId:request._id,refundId:refund.id}});}catch(notificationError){console.error("Return refund notification failed:",notificationError.message);}
+    try{await AdminLog.create({admin:req.user._id,action:"RETURN_REFUNDED",ip:req.ip,userAgent:req.get("user-agent"),method:req.method,endpoint:req.originalUrl,statusCode:200,metadata:{returnRequestId:request._id,orderId:order._id,refundId:refund.id,amount}});}catch(logError){console.error("Return refund audit failed:",logError.message);}
+    return res.json({success:true,returnRequest:request,refund:{id:refund.id,amount,cumulativeRefund:refundedTotal}});
+  }catch(error){console.error("Admin return refund error:",error);return res.status(500).json({success:false,message:"Could not process return refund"});}
+};
