@@ -842,6 +842,8 @@ exports.approveProduct = async (
         req.params.id,
         {
           isApproved: true,
+          isActive: true,
+          status: "approved",
           approvedBy: req.user._id,
           approvedAt: new Date(),
         },
