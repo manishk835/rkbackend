@@ -151,7 +151,7 @@ exports.createProduct = async (req, res) => {
 
       brand,
       originalPrice: originalPrice === undefined ? undefined : Number(originalPrice),
-      discountPercent: discountPercent === undefined ? 0 : Number(discountPercent),
+      discountPercent: Number(originalPrice) > Number(price) ? Math.round(((Number(originalPrice) - Number(price)) / Number(originalPrice)) * 100) : 0,
       isApproved: false,
       isActive: false,
       status: "pending",
