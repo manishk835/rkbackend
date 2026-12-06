@@ -1561,14 +1561,15 @@ exports.adminRefundReturn = async (req,res) => {
           {$setOnInsert:{seller:product.seller,lowStockThreshold:product.lowStockThreshold||5},$inc:{available:request.quantity},$push:{movements:{type:"in",quantity:request.quantity,reason:"Accepted customer return",createdBy:req.user._id}}},
           {upsert:true,new:true,session}
         );
-        request.status="refunded";
-        request.processedAt=new Date();
-        request.stockRestoredAt=new Date();
-        request.resolution="Razorpay refund "+refundId+" for INR "+amount;
-        await request.save({session});
+        const finalized=await ReturnRequest.updateOne(
+          {_id:request._id,status:"received",stockRestoredAt:{$exists:false}},
+          {$set:{status:"refunded",processedAt:new Date(),stockRestoredAt:new Date(),resolution:"Razorpay refund "+refundId+" for INR "+amount}},
+          {session}
+        );
+        if(!finalized.matchedCount) throw new Error("Return request was already finalized");
       }
     });
-    try{await Notification.create({user:request.user,title:"Return refund processed",message:"Your return refund of INR "+amount+" has been processed.",type:"payment",link:"/account/orders",data:{orderId:order._id,returnRequestId:request._id,refundId}});}catch(notificationError){console.error("Return refund notification failed:",notificationError.message);}
+    await request.reload?.();\n    try{await Notification.create({user:request.user,title:"Return refund processed",message:"Your return refund of INR "+amount+" has been processed.",type:"payment",link:"/account/orders",data:{orderId:order._id,returnRequestId:request._id,refundId}});}catch(notificationError){console.error("Return refund notification failed:",notificationError.message);}
     try{await AdminLog.create({admin:req.user._id,action:"RETURN_REFUNDED",ip:req.ip,userAgent:req.get("user-agent"),method:req.method,endpoint:req.originalUrl,statusCode:200,metadata:{returnRequestId:request._id,orderId:order._id,refundId,amount}});}catch(logError){console.error("Return refund audit failed:",logError.message);}
     return res.json({success:true,returnRequest:request,refund:{id:refundId,amount,cumulativeRefund:cumulative}});
   }catch(error){
