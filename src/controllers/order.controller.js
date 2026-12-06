@@ -7,7 +7,7 @@ const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const Product = require("../models/Product");
 const WalletTransaction = require("../models/WalletTransaction");
-const { Payment, ProductVariant, Inventory } = require("../models/MarketplaceModels");
+const { Payment, ProductVariant, Inventory, ReturnRequest } = require("../models/MarketplaceModels");
 
 const Razorpay = require("razorpay");
 const crypto = require("crypto");
@@ -577,149 +577,32 @@ exports.cancelOrder = async (req, res) => {
    RETURN REQUEST
 ====================================================== */
 
-exports.requestReturn = async (req, res) => {
+exports.requestReturn = async (req,res) => {
   try {
-
-    if (
-      !mongoose.Types.ObjectId.isValid(
-        req.params.id
-      )
-    ) {
-
-      return res.status(400).json({
-        message:
-          "Invalid order id",
-      });
-
+    if(!mongoose.Types.ObjectId.isValid(req.params.id))return res.status(400).json({success:false,message:"Invalid order id"});
+    const order=await Order.findOne({_id:req.params.id,user:req.user._id});
+    if(!order)return res.status(404).json({success:false,message:"Order not found"});
+    if(order.status!=="Delivered")return res.status(400).json({success:false,message:"Returns are accepted only after delivery"});
+    const reasonMap={size_issue:"size_issue",damaged:"damaged",wrong_item:"wrong_item",quality_issue:"quality_issue",not_as_described:"not_as_described"};
+    const reason=reasonMap[req.body.reason]||"other";
+    const requests=[];
+    for(const item of order.items||[]){
+      const sku=item.variantSku||"DEFAULT";
+      const exists=await ReturnRequest.findOne({order:order._id,product:item.productId,variantSku:sku,user:req.user._id,status:{$nin:["rejected","closed"]}});
+      if(exists)continue;
+      requests.push({order:order._id,user:req.user._id,seller:item.seller,product:item.productId,variantSku:sku,quantity:item.quantity,reason,details:req.body.details||""});
     }
-
-    const order =
-      await Order.findOne({
-        _id: req.params.id,
-        user: req.user._id,
-      });
-
-    if (!order) {
-
-      return res.status(404).json({
-        message:
-          "Order not found",
-      });
-
-    }
-
-    if (
-      order.status !==
-      "Delivered"
-    ) {
-
-      return res.status(400).json({
-        message:
-          "Return allowed only after delivery",
-      });
-
-    }
-
-    if (
-      order.isReturnRequested
-    ) {
-
-      return res.status(400).json({
-        message:
-          "Return already requested",
-      });
-
-    }
-
-    order.isReturnRequested =
-      true;
-
-    order.returnRequestedAt =
-      new Date();
-
-    order.statusHistory.push({
-      status:
-        "Return Requested",
-      updatedAt: new Date(),
-    });
-
-    /* RESTORE STOCK */
-
-    await restoreOrderStock(
-      order
-    );
-
-    /* REVERSE SELLER EARNING */
-
-    await reverseSellerEarnings(
-      order
-    );
-
-    /* REFUND */
-
-    if (
-      order.paymentStatus ===
-        "PAID" &&
-      order.razorpay?.paymentId
-    ) {
-
-      try {
-
-        const refund =
-          await razorpay.payments.refund(
-            order.razorpay.paymentId,
-            {
-              amount:
-                order.totalAmount *
-                100,
-            }
-          );
-
-        order.paymentStatus =
-          "REFUNDED";
-
-        order.paymentLogs.push({
-          event:
-            "refund.processed",
-          payload: refund,
-        });
-
-      } catch (refundErr) {
-
-        console.error(
-          "Refund failed:",
-          refundErr
-        );
-
-      }
-
-    }
-
+    if(!requests.length)return res.status(409).json({success:false,message:"A return request already exists for this order"});
+    const created=await ReturnRequest.insertMany(requests);
+    order.isReturnRequested=true;
+    order.returnRequestedAt=new Date();
     await order.save();
-
-    return res.json({
-      message:
-        "Return requested successfully",
-    });
-
-  } catch (err) {
-
-    console.error(
-      "Return Error:",
-      err
-    );
-
-    return res.status(500).json({
-      message:
-        "Return failed",
-    });
-
+    return res.status(201).json({success:true,message:"Return request submitted for review",returnRequests:created});
+  } catch(error) {
+    console.error("Return request error:",error);
+    return res.status(500).json({success:false,message:"Return request failed"});
   }
 };
-
-/* ======================================================
-   DOWNLOAD INVOICE
-====================================================== */
 
 exports.downloadInvoice = async (req, res) => {
 
