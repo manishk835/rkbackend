@@ -514,56 +514,39 @@ exports.getProductsByCategory = async (req,res) => {
    SEARCH PRODUCTS
 ====================================================== */
 
-exports.searchProducts = async (
-  req,
-  res
-) => {
+exports.searchProducts = async (req,res) => {
   try {
-
-    const q = (
-      req.query.q || ""
-    ).trim();
-
-    if (!q) {
-      return res.json([]);
+    const q=String(req.query.q||"").trim();
+    if(!q)return res.json({success:true,products:[],total:0,pagination:{page:1,limit:24,totalPages:0}});
+    if(q.length>80)return res.status(422).json({success:false,message:"Search query is too long"});
+    const specials=new Set([".","*","+","?","^","$","{","}","(",")","|","[","]",String.fromCharCode(92)]);
+    const slash=String.fromCharCode(92);
+    const safeQuery=q.split("").map(ch=>specials.has(ch)?slash+ch:ch).join("");
+    const regex=new RegExp(safeQuery,"i");
+    const page=Math.max(1,parseInt(req.query.page,10)||1);
+    const limit=Math.max(1,Math.min(60,parseInt(req.query.limit,10)||24));
+    const filter={isActive:true,isApproved:true,isDeleted:false,$or:[{title:regex},{name:regex},{category:regex},{subCategory:regex},{brand:regex}]};
+    if(req.query.category)filter.category=String(req.query.category).toLowerCase();
+    if(req.query.brand)filter.brand={$in:String(req.query.brand).split(",").slice(0,20)};
+    if(req.query.available==="true")filter.totalStock={$gt:0};
+    if(req.query.rating!==undefined){const rating=Number(req.query.rating);if(Number.isFinite(rating)&&rating>=1&&rating<=5)filter.rating={$gte:rating};}
+    if(req.query.minPrice!==undefined||req.query.maxPrice!==undefined){
+      filter.price={};
+      const min=Number(req.query.minPrice),max=Number(req.query.maxPrice);
+      if(req.query.minPrice!==undefined&&Number.isFinite(min)&&min>=0)filter.price.$gte=min;
+      if(req.query.maxPrice!==undefined&&Number.isFinite(max)&&max>=0)filter.price.$lte=max;
     }
-
-    if (q.length > 80) return res.status(422).json({success:false,message:"Search query is too long"});
-    const specials = new Set([".", "*", "+", "?", "^", "$", "{", "}", "(", ")", "|", "[", "]", String.fromCharCode(92)]);
-    const slash = String.fromCharCode(92);
-    const safeQuery = q.split("").map(ch => specials.has(ch) ? slash + ch : ch).join("");
-    const regex = new RegExp(safeQuery, "i");
-
-    const products =
-      await Product.find({
-        isActive: true,
-        isApproved: true,
-        isDeleted: false,
-
-        $or: [
-          { title: regex },
-          { name: regex },
-          { category: regex },
-          { subCategory: regex },
-          { brand: regex },
-        ],
-      })
-        .select(
-          "title name slug price thumbnail rating images"
-        )
-        .limit(20)
-        .lean();
-
-    return res.json(products);
-
-  } catch (error) {
-
-    console.error(
-      "Search Products Error:",
-      error
-    );
-
-    return res.status(500).json([]);
+    const sortMap={"newest":{createdAt:-1},"price-low":{price:1},"price-high":{price:-1},"rating":{rating:-1},"popularity":{purchases:-1,views:-1}};
+    const sort=sortMap[req.query.sort]||sortMap.newest;
+    const skip=(page-1)*limit;
+    const [products,total]=await Promise.all([
+      Product.find(filter).select("title name slug price originalPrice discountPercent thumbnail rating totalReviews images totalStock brand category subCategory").sort(sort).skip(skip).limit(limit).lean(),
+      Product.countDocuments(filter)
+    ]);
+    return res.json({success:true,products,total,pagination:{page,limit,totalPages:Math.ceil(total/limit)}});
+  } catch(error) {
+    console.error("Search Products Error:",error);
+    return res.status(500).json({success:false,message:"Search failed",products:[],total:0,pagination:{page:1,limit:24,totalPages:0}});
   }
 };
 
