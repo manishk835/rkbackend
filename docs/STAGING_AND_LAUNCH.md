@@ -95,7 +95,7 @@ These are not represented as completed by a successful build:
 
 - Run the full browser end-to-end suite against hosted staging, MongoDB replica set and Razorpay test mode.
 - Exercise webhook retries and out-of-order events.
-- Verify abandoned unpaid checkout stock/coupon release and define an expiry/reconciliation job before accepting real orders. Pending online orders currently retain their stock reservation until a cancellation/operations workflow releases it.
+- Configure a scheduler to run `npm run expire:checkouts` every 5 minutes. The job expires unpaid Razorpay orders older than `CHECKOUT_EXPIRY_MINUTES` (minimum 15; default 30), first checks Razorpay for a captured amount, and transactionally releases stock/coupon usage. If the provider cannot be queried, it fails closed and leaves the reservation untouched. Verify this job in staging, including provider timeout, captured-order skip, repeated execution and stock/coupon consistency.
 - Reconcile refund states, partial refunds and duplicate/late captures with the Razorpay dashboard.
 - Review all dependency audit findings and update vulnerable packages with lockfile changes and CI validation. Do not use blind `npm audit fix --force`.
 - Verify admin and seller role isolation, payout/settlement workflows, invoice GST/tax treatment, shipping integrations, cancellation/return policies, privacy policy, terms, refund policy and customer support process.
@@ -122,7 +122,7 @@ npm run build
 npm start
 ```
 
-Run the commands in the repository roots. Do not deploy if syntax, tests, lint or build fail.
+Run the commands in the repository roots. Do not deploy if syntax, tests, lint or build fail. Configure the expiry command as a separate scheduled job; it is not started automatically by the web server.
 
 ## Live launch policy
 
