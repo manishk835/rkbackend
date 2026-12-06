@@ -2,6 +2,7 @@
 
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const { Seller } = require("../models/MarketplaceModels");
 const Order = require("../models/Order");
 const AdminLog = require("../models/AdminLog");
 
@@ -437,32 +438,27 @@ const getAdminDashboard = async (
    🧑‍💼 PENDING SELLERS
 ====================================================== */
 
-const getPendingSellers = async (
-  req,
-  res
-) => {
+const getPendingSellers = async (req, res) => {
   try {
-    const sellers = await User.find({
-      role: "seller",
-      sellerStatus: "pending",
-    })
-      .select(
-        "name email sellerInfo createdAt"
-      )
-      .sort({
-        createdAt: -1,
-      });
-
-    return res.json(sellers);
+    const applications = await Seller.find({ status: "pending" })
+      .populate("user", "name email phone profileImage")
+      .sort({ createdAt: -1 })
+      .lean();
+    const sellers = applications.filter((item) => item.user).map((item) => ({
+      _id: item.user._id,
+      applicationId: item._id,
+      name: item.user.name,
+      email: item.user.email,
+      phone: item.user.phone,
+      profileImage: item.user.profileImage,
+      sellerStatus: item.status,
+      sellerInfo: { storeName: item.storeName, storeDescription: item.description, gstNumber: item.gstin },
+      createdAt: item.createdAt,
+    }));
+    return res.json({ success: true, sellers });
   } catch (error) {
-    console.error(
-      "Pending Sellers Error:",
-      error
-    );
-
-    return res.status(500).json({
-      message: "Failed to load sellers",
-    });
+    console.error("Pending Sellers Error:", error);
+    return res.status(500).json({ message: "Failed to load seller applications" });
   }
 };
 
@@ -470,44 +466,24 @@ const getPendingSellers = async (
    ✅ APPROVE SELLER
 ====================================================== */
 
-const approveSeller = async (
-  req,
-  res
-) => {
+const approveSeller = async (req, res) => {
   try {
-    const seller = await User.findById(
-      req.params.id
-    );
-
-    if (
-      !seller ||
-      seller.role !== "seller"
-    ) {
-      return res.status(404).json({
-        message: "Seller not found",
-      });
+    const seller = await Seller.findOne({ user: req.params.id }) || await Seller.findById(req.params.id);
+    const userId = seller?.user || req.params.id;
+    const user = await User.findById(userId);
+    if (!user || user.role === "admin") return res.status(404).json({ message: "Seller application not found" });
+    if (seller) {
+      seller.status = "approved";
+      await seller.save();
     }
-
-    seller.sellerStatus = "approved";
-    seller.sellerApprovedAt =
-      new Date();
-
-    await seller.save();
-
-    return res.json({
-      success: true,
-      message:
-        "Seller approved successfully",
-    });
+    user.role = "seller";
+    user.sellerStatus = "approved";
+    user.sellerApprovedAt = new Date();
+    await user.save();
+    return res.json({ success: true, message: "Seller approved successfully" });
   } catch (error) {
-    console.error(
-      "Approve Seller Error:",
-      error
-    );
-
-    return res.status(500).json({
-      message: "Approval failed",
-    });
+    console.error("Approve Seller Error:", error);
+    return res.status(500).json({ message: "Approval failed" });
   }
 };
 
@@ -515,43 +491,24 @@ const approveSeller = async (
    ❌ REJECT SELLER
 ====================================================== */
 
-const rejectSeller = async (
-  req,
-  res
-) => {
+const rejectSeller = async (req, res) => {
   try {
-    const seller = await User.findById(
-      req.params.id
-    );
-
-    if (
-      !seller ||
-      seller.role !== "seller"
-    ) {
-      return res.status(404).json({
-        message: "Seller not found",
-      });
+    const seller = await Seller.findOne({ user: req.params.id }) || await Seller.findById(req.params.id);
+    const userId = seller?.user || req.params.id;
+    const user = await User.findById(userId);
+    if (!user || user.role === "admin") return res.status(404).json({ message: "Seller application not found" });
+    if (seller) {
+      seller.status = "rejected";
+      await seller.save();
     }
-
-    seller.sellerStatus = "rejected";
-    seller.sellerRejectedAt =
-      new Date();
-
-    await seller.save();
-
-    return res.json({
-      success: true,
-      message: "Seller rejected",
-    });
+    user.sellerStatus = "rejected";
+    user.sellerRejectedAt = new Date();
+    if (user.role === "seller") user.role = "user";
+    await user.save();
+    return res.json({ success: true, message: "Seller rejected" });
   } catch (error) {
-    console.error(
-      "Reject Seller Error:",
-      error
-    );
-
-    return res.status(500).json({
-      message: "Reject failed",
-    });
+    console.error("Reject Seller Error:", error);
+    return res.status(500).json({ message: "Reject failed" });
   }
 };
 
