@@ -59,6 +59,7 @@ const {
 
 const {
   getAllOrders,
+  adminCancelOrder,
 } = require(
   "../controllers/order.controller"
 );
@@ -371,6 +372,7 @@ router.patch("/control/customers/:id/block", guard("customers.manage"), adminMgm
 router.get("/control/orders", guard("orders.manage"), adminMgmt.orders);
 router.get("/control/orders/:id", guard("orders.manage"), adminMgmt.orderDetail);
 router.patch("/control/orders/:id/status", guard("orders.manage"), adminMgmt.orderStatus);
+router.post("/control/orders/:id/cancel", guard("orders.manage"), adminCancelOrder);
 
 router.get("/control/finance/summary", guard("finance.read"), adminMgmt.financeSummary);
 router.get("/control/finance/payments", guard("finance.read"), adminMgmt.payments);
