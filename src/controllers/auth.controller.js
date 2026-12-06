@@ -62,7 +62,7 @@ const sendOtpEmail =
           </h1>
 
           <p>
-            This OTP is valid for 10 minutes.
+            This OTP is valid for 5 minutes.
           </p>
         </div>
       `,
@@ -1006,9 +1006,7 @@ exports.resetPassword =
         });
       }
 
-      if (
-        !user.resetPasswordAllowed
-      ) {
+      if (!user.resetPasswordAllowed || !user.resetPasswordAllowedUntil || user.resetPasswordAllowedUntil <= new Date()) {
         return res.status(403).json({
           message:
             "OTP verification required",
@@ -1030,9 +1028,8 @@ exports.resetPassword =
       user.isVerified =
         true;
 
-      user.resetPasswordAllowed =
-        false;
-
+      user.resetPasswordAllowed = false;
+      user.resetPasswordAllowedUntil = undefined;
       user.resetOtpAttempts = 0;
 
       user.tokenVersion += 1;
