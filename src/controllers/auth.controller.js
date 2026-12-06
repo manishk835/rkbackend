@@ -326,11 +326,8 @@ exports.verifyOTP =
         );
 
       if (!isValid) {
-
-        return res.status(400).json({
-          message:
-            "Invalid or expired OTP",
-        });
+        await user.save();
+        return res.status(400).json({ message: "Invalid or expired OTP" });
       }
 
       user.isVerified =
