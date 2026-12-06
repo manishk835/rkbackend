@@ -1143,7 +1143,7 @@ exports.adminCancelOrder = async (req,res) => {
     if(!["Pending","Confirmed","Packed"].includes(order.status)) return res.status(409).json({success:false,message:"Only unshipped orders can be cancelled by this workflow"});
 
     if(order.paymentStatus==="PAID" && order.paymentMethod==="RAZORPAY"){
-      const existingPayment=await Payment.findOne({order:order._id});
+      const existingPayment=await Payment.findOne({order:order._id,providerPaymentId:order.razorpay?.paymentId});
       const paymentRefunded=existingPayment?.status==="refunded" && Number(existingPayment.refundAmount)>=Number(order.totalAmount);
       let cancellationRefundId=existingPayment?.metadata?.lastRefundId;
       if(!paymentRefunded){
