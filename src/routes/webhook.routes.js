@@ -3,21 +3,14 @@ const crypto=require("crypto");
 const router=express.Router();
 const Order=require("../models/Order");
 const {Payment,RazorpayWebhookEvent}=require("../models/MarketplaceModels");
-
-const verifySignature=(body,signature,secret)=>{
-  if(!Buffer.isBuffer(body)||!signature||!secret)return false;
-  const expected=crypto.createHmac("sha256",secret).update(body).digest();
-  let received;
-  try{received=Buffer.from(signature,"hex");}catch{return false;}
-  return received.length===expected.length&&crypto.timingSafeEqual(received,expected);
-};
+const {isRazorpayTestMode,verifyWebhookSignature}=require("../services/razorpay.security");
 
 router.post("/razorpay",async(req,res)=>{
   let ledger;
   try{
     const signature=req.headers["x-razorpay-signature"];
     const secret=process.env.RAZORPAY_WEBHOOK_SECRET;
-    if(process.env.RAZORPAY_MODE!=="test"||!verifySignature(req.body,signature,secret))return res.status(400).send("Invalid Razorpay webhook signature or test-mode configuration");
+    if(!isRazorpayTestMode()||!verifyWebhookSignature(req.body,signature,secret))return res.status(400).send("Invalid Razorpay webhook signature or test-mode configuration");
     let event;
     try{event=JSON.parse(req.body.toString("utf8"));}catch{return res.status(400).send("Invalid webhook JSON");}
     if(!event.id||!event.event)return res.status(400).send("Webhook event ID and type are required");
