@@ -21,8 +21,9 @@ router.post("/razorpay",async(req,res)=>{
       if(error.code!==11000)throw error;
       ledger=await RazorpayWebhookEvent.findOne({eventId:event.id});
       if(!ledger)return res.status(500).send("Webhook event ledger unavailable");
+      if(ledger.payloadHash&&ledger.payloadHash!==payloadHash)return res.status(400).send("Webhook event ID payload mismatch");
       if(ledger.status==="completed")return res.status(200).json({success:true,duplicate:true});
-      if(ledger.status==="processing"&&Date.now()-new Date(ledger.processingAt||0).getTime()<300000)return res.status(200).json({success:true,processing:true});
+      if(ledger.status==="processing"&&Date.now()-new Date(ledger.processingAt||0).getTime()<300000)return res.status(503).json({success:false,processing:true,message:"Webhook event is still processing; retry later"});
       ledger.status="processing";ledger.processingAt=new Date();ledger.attempts=(ledger.attempts||0)+1;ledger.error=undefined;await ledger.save();
     }
 
