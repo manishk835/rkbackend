@@ -12,8 +12,11 @@ const cookieOptions = {
 };
 
 exports.issueCsrfToken = (req, res) => {
-  const token = crypto.randomBytes(32).toString("hex");
-  res.cookie(COOKIE_NAME, token, cookieOptions);
+  const existing = req.cookies?.[COOKIE_NAME];
+  const token = typeof existing === "string" && /^[a-f0-9]{64}$/i.test(existing)
+    ? existing
+    : crypto.randomBytes(32).toString("hex");
+  if (token !== existing) res.cookie(COOKIE_NAME, token, cookieOptions);
   return res.json({ success: true, csrfToken: token });
 };
 
@@ -40,8 +43,13 @@ exports.requireCsrf = (req, res, next) => {
 
   const cookieToken = req.cookies?.[COOKIE_NAME];
   const headerToken = req.get(HEADER_NAME);
-  if (!cookieToken || !headerToken || cookieToken.length !== headerToken.length ||
-      !crypto.timingSafeEqual(Buffer.from(cookieToken), Buffer.from(headerToken))) {
+  if (typeof cookieToken !== "string" || typeof headerToken !== "string" ||
+      !/^[a-f0-9]{64}$/i.test(cookieToken) || !/^[a-f0-9]{64}$/i.test(headerToken)) {
+    return res.status(403).json({ success: false, message: "CSRF validation failed" });
+  }
+  const cookieBytes = Buffer.from(cookieToken, "hex");
+  const headerBytes = Buffer.from(headerToken, "hex");
+  if (cookieBytes.length !== headerBytes.length || !crypto.timingSafeEqual(cookieBytes, headerBytes)) {
     return res.status(403).json({ success: false, message: "CSRF validation failed" });
   }
 
