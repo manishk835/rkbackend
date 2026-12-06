@@ -501,12 +501,6 @@ exports.cancelOrder = async (req, res) => {
 
     }
 
-    /* RESTORE STOCK */
-
-    await restoreOrderStock(
-      order
-    );
-
     /* REFUND */
 
     if (
@@ -537,15 +531,14 @@ exports.cancelOrder = async (req, res) => {
         });
 
       } catch (refundErr) {
-
-        console.error(
-          "Refund failed:",
-          refundErr
-        );
-
+        console.error("Refund failed:",refundErr);
+        return res.status(502).json({success:false,message:"Refund could not be confirmed. The order remains active; please retry or contact support."});
       }
 
     }
+
+    /* Restore inventory only after any required refund has succeeded. */
+    await restoreOrderStock(order);
 
     order.status =
       "Cancelled";
