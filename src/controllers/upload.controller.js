@@ -19,30 +19,9 @@ exports.uploadImage = async (
       });
     }
 
-    /* ================= UPLOAD ================= */
-
-    const result =
-      await cloudinary.uploader.upload(
-        req.file.path,
-        {
-          folder:
-            "rkfashion/uploads",
-
-          resource_type:
-            "image",
-        }
-      );
-
     return res.json({
       success: true,
-
-      image: {
-        url:
-          result.secure_url,
-
-        public_id:
-          result.public_id,
-      },
+      image: { url: req.file.path, public_id: req.file.filename || req.file.public_id },
     });
 
   } catch (err) {
