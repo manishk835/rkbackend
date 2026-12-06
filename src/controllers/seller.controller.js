@@ -490,6 +490,8 @@ exports.updateSellerProduct =
         }
       );
 
+      if (!Number.isFinite(Number(product.price)) || Number(product.price) <= 0) return res.status(422).json({message:"Selling price must be greater than zero"});
+      if (!Array.isArray(product.images) || !product.images.length || product.images.length > 6 || product.images.some(image=>!image?.url||!image?.public_id||!String(image.url).startsWith("https://res.cloudinary.com/"))) return res.status(422).json({message:"Use up to six product images uploaded through the seller Cloudinary upload endpoint"});
       if (product.category !== "fashion" || !product.subCategory || !["men","women","kids","ethnic-wear","western-wear","traditional-indian-wear","casual-wear","formal-wear","sportswear","winter-wear","footwear","sneakers","sandals-slippers","bags-wallets","accessories","watches","jewellery","belts-sunglasses","beauty-accessories"].includes(product.subCategory) || !(await Category.exists({slug:product.subCategory,isActive:true}))) return res.status(422).json({message:"Seller listings must use an active fashion subcategory"});
       const variantSkus=(product.variants||[]).map(v=>String(v.sku||"").toUpperCase());
       if(!variantSkus.length || variantSkus.some((sku,index)=>!sku || variantSkus.indexOf(sku)!==index) || (product.variants||[]).some(v=>!Number.isFinite(Number(v.stock))||Number(v.stock)<0)) return res.status(422).json({message:"Valid unique variant SKUs and non-negative stock are required"});
