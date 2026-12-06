@@ -845,6 +845,7 @@ exports.forgotPassword =
       user.resetOtpAttempts = 0;
 
       user.resetPasswordAllowed = false;
+      user.resetPasswordAllowedUntil = undefined;
       await user.save();
 
       if (user.email) {
