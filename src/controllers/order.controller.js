@@ -96,7 +96,7 @@ exports.createOrder = async (req,res) => {
     if(items.some(i=>!mongoose.Types.ObjectId.isValid(i.productId)||!Number.isInteger(i.quantity)||i.quantity<1||i.quantity>20||typeof i.variant?.sku!=="string"||!i.variant.sku.trim()))
       return res.status(422).json({success:false,message:"Each item needs a valid productId, quantity (1-20) and variant SKU"});
     const ids=[...new Set(items.map(i=>String(i.productId)))];
-    if(ids.length!==new Set(items.map(i=>String(i.productId)+":"+String(i.variant.sku).toUpperCase())).size)
+    if(items.length!==new Set(items.map(i=>String(i.productId)+":"+String(i.variant.sku).toUpperCase())).size)
       return res.status(422).json({success:false,message:"Duplicate product variant lines are not allowed"});
     await session.withTransaction(async()=>{
       const products=await Product.find({_id:{$in:ids},isActive:true,isApproved:true,isDeleted:{$ne:true}}).session(session);
