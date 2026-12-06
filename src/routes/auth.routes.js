@@ -44,11 +44,8 @@ const {
    MIDDLEWARES
 ====================================================== */
 
-const {
-  protect,
-} = require(
-  "../middlewares/auth.middleware"
-);
+const { protect } = require("../middlewares/auth.middleware");
+const { requireCsrf, issueCsrfToken } = require("../middlewares/csrf.middleware");
 
 /* ======================================================
    🔐 RATE LIMITERS
@@ -148,13 +145,8 @@ router.post(
 
 /* ================= LOGIN ================= */
 
-router.post(
-  "/login",
-
-  loginLimiter,
-
-  login
-);
+router.post("/login", loginLimiter, login);
+router.post("/seller-login", loginLimiter, login);
 
 /* ======================================================
    🌐 GOOGLE AUTH
