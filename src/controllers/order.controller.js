@@ -15,11 +15,12 @@ const { Payment, ProductVariant, Inventory, ReturnRequest, OrderItem, Seller } =
 
 const Razorpay = require("razorpay");
 const crypto = require("crypto");
+const {isRazorpayTestMode,verifyPaymentSignature}=require("../services/razorpay.security");
 
 const getRazorpay = () => {
   const keyId=process.env.RAZORPAY_KEY_ID||"";
   const keySecret=process.env.RAZORPAY_KEY_SECRET||"";
-  if(process.env.RAZORPAY_MODE!=="test"||!keyId.startsWith("rzp_test_")||!keySecret) {
+  if(!isRazorpayTestMode()) {
     throw Object.assign(new Error("Razorpay test mode is not configured. Live payments are disabled."),{statusCode:503});
   }
   return new Razorpay({key_id:keyId,key_secret:keySecret});
@@ -977,11 +978,8 @@ exports.verifyRazorpayPayment = async (req,res) => {
     if(order.paymentStatus==="PAID"&&order.razorpay?.paymentId===razorpay_payment_id)return res.json({success:true,alreadyProcessed:true,orderId:String(order._id),paymentStatus:"PAID"});
     if(order.paymentMethod!=="RAZORPAY"||order.razorpay?.orderId!==razorpay_order_id)return res.status(409).json({success:false,message:"Payment order does not match this purchase"});
     const secret=process.env.RAZORPAY_KEY_SECRET||"";
-    if(process.env.RAZORPAY_MODE!=="test"||!secret||!String(process.env.RAZORPAY_KEY_ID||"").startsWith("rzp_test_"))return res.status(503).json({success:false,message:"Razorpay test mode is not configured"});
-    const expected=crypto.createHmac("sha256",secret).update(razorpay_order_id+"|"+razorpay_payment_id).digest();
-    let received;
-    try{received=Buffer.from(razorpay_signature,"hex");}catch{return res.status(400).json({success:false,message:"Invalid payment signature"});}
-    if(received.length!==expected.length||!crypto.timingSafeEqual(received,expected))return res.status(400).json({success:false,message:"Payment signature verification failed"});
+    if(!isRazorpayTestMode())return res.status(503).json({success:false,message:"Razorpay test mode is not configured"});
+    if(!verifyPaymentSignature(razorpay_order_id,razorpay_payment_id,razorpay_signature,secret))return res.status(400).json({success:false,message:"Payment signature verification failed"});
     const rpPayment=await razorpay.payments.fetch(razorpay_payment_id);
     if(rpPayment.order_id!==razorpay_order_id||Number(rpPayment.amount)!==Math.round(Number(order.totalAmount)*100)||rpPayment.currency!=="INR")return res.status(409).json({success:false,message:"Payment amount or currency does not match the order"});
     if(rpPayment.status!=="captured") {
