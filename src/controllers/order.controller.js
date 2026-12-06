@@ -7,6 +7,7 @@ const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const Product = require("../models/Product");
 const WalletTransaction = require("../models/WalletTransaction");
+const Notification = require("../models/Notification");
 const { Payment, ProductVariant, Inventory, ReturnRequest, OrderItem, Seller } = require("../models/MarketplaceModels");
 
 const Razorpay = require("razorpay");
@@ -121,6 +122,10 @@ exports.createOrder = async (req,res) => {
       createdOrder=order;
       await OrderItem.insertMany(order.items.map(i=>({order:order._id,product:i.productId,seller:i.seller,variantSku:i.variantSku,title:i.title,thumbnail:i.thumbnail,quantity:i.quantity,unitPrice:i.price,lineTotal:i.price*i.quantity,status:"placed"})),{session});
     });
+    try {
+      const sellerIds=[...new Set(createdOrder.items.map(item=>String(item.seller)))];
+      await Notification.insertMany(sellerIds.map(user=>({user,title:"New order received",message:"A new customer order contains item(s) from your store.",type:"order",link:"/seller/orders",data:{orderId:createdOrder._id}})));
+    } catch(notificationError) { console.error("Seller order notification failed:",notificationError.message); }
     return res.status(201).json(createdOrder);
   } catch(error) {
     console.error("Create Order Error:",error);
