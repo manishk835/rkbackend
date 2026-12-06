@@ -141,6 +141,7 @@ const OrderSchema =
       /* ================= ORDER NUMBER ================= */
 
       checkoutRequestId: { type:String, trim:true, unique:true, sparse:true, maxlength:100 },
+      paymentInitLockUntil: Date,
 
       orderNumber: {
         type: String,
