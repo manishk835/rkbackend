@@ -368,7 +368,9 @@ const OrderSchema =
 
       /* ================= RETURN ================= */
 
-      returnRequestedAt: Date,\n\n      isReturnRequested: {
+      returnRequestedAt: Date,
+
+      isReturnRequested: {
         type: Boolean,
 
         default: false,
