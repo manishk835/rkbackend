@@ -77,268 +77,43 @@ const reverseSellerEarnings = async (order) => {
 ====================================================== */
 
 exports.createOrder = async (req, res) => {
+  const changed = [];
   try {
-
-    if (!req.user || !req.user._id) {
-
-      return res.status(401).json({
-        message: "Unauthorized",
-      });
-
+    const { customer, items, paymentMethod } = req.body;
+    if (!customer?.name || !/^[6-9]\\d{9}$/.test(customer.phone || "") || !customer?.address || !customer?.city || !/^\\d{6}$/.test(customer.pincode || "")) {
+      return res.status(422).json({ success:false, message:"Valid customer name, Indian mobile, address, city and PIN code are required" });
     }
-
-    const userId = req.user._id;
-
-    const {
-      customer,
-      items,
-      discount = 0,
-      paymentMethod,
-    } = req.body;
-
-    /* ================= VALIDATION ================= */
-
-    if (
-      !customer?.name ||
-      !customer?.phone ||
-      !customer?.address ||
-      !customer?.city ||
-      !customer?.pincode
-    ) {
-
-      return res.status(400).json({
-        message: "Customer details incomplete",
-      });
-
+    if (!Array.isArray(items) || !items.length || items.length > 30) return res.status(422).json({success:false,message:"Order must contain 1-30 items"});
+    if (!["COD","RAZORPAY"].includes(paymentMethod)) return res.status(422).json({success:false,message:"Invalid payment method"});
+    const productIds=items.map(i=>i.productId);
+    if (items.some(i=>!mongoose.Types.ObjectId.isValid(i.productId)||!Number.isInteger(i.quantity)||i.quantity<1||i.quantity>20||typeof i.variant?.sku!=="string"||!i.variant.sku.trim())) return res.status(422).json({success:false,message:"Each item needs a valid productId, quantity (1-20) and variant SKU"});
+    const products=await Product.find({_id:{$in:productIds},isActive:true,isApproved:true,isDeleted:{$ne:true}});
+    if(products.length!==new Set(productIds).size) return res.status(400).json({success:false,message:"One or more products are unavailable"});
+    let subtotal=0;const orderItems=[];
+    for(const item of items){
+      const product=products.find(p=>String(p._id)===String(item.productId));
+      const sku=item.variant.sku.toUpperCase();
+      const variant=product.variants.find(v=>v.sku===sku&&v.isActive!==false);
+      if(!variant) return res.status(400).json({success:false,message:"Selected variant is unavailable for "+(product.title||product.name)});
+      const price=Number(variant.priceOverride ?? product.price);
+      if(!Number.isFinite(price)||price<0) return res.status(409).json({success:false,message:"Invalid catalog price"});
+      const stockUpdate=await Product.updateOne({_id:product._id,isActive:true,isApproved:true,variants:{$elemMatch:{sku,stock:{$gte:item.quantity},isActive:{$ne:false}}}},{$inc:{"variants.$.stock":-item.quantity,totalStock:-item.quantity}});
+      if(!stockUpdate.modifiedCount) { for(const x of changed) await Product.updateOne({_id:x.productId},{$inc:{"variants.$[v].stock":x.quantity,totalStock:x.quantity}},{arrayFilters:[{"v.sku":x.sku}]}); return res.status(409).json({success:false,message:"Insufficient stock for "+(product.title||product.name)}); }
+      changed.push({productId:product._id,sku,quantity:item.quantity});
+      const line=price*item.quantity;subtotal+=line;
+      const commission=10,commissionAmount=line*commission/100;
+      orderItems.push({productId:product._id,seller:product.seller,title:product.title||product.name,price,quantity:item.quantity,thumbnail:product.thumbnail||product.images?.[0]?.url||"",variantSku:sku,variantName:variant.name||"",size:variant.attributes?.get?.("size")||variant.attributes?.size||"",color:variant.attributes?.get?.("color")||variant.attributes?.color||"",commission,commissionAmount,sellerEarning:line-commissionAmount});
     }
-
-    if (
-      !Array.isArray(items) ||
-      items.length === 0
-    ) {
-
-      return res.status(400).json({
-        message: "Order must contain items",
-      });
-
-    }
-
-    if (
-      !["COD", "RAZORPAY"].includes(
-        paymentMethod
-      )
-    ) {
-
-      return res.status(400).json({
-        message: "Invalid payment method",
-      });
-
-    }
-
-    /* ================= PRODUCTS ================= */
-
-    const productIds =
-      items.map(
-        (i) => i.productId
-      );
-
-    const products =
-      await Product.find({
-        _id: {
-          $in: productIds,
-        },
-        isActive: true,
-      });
-
-    if (
-      products.length !== items.length
-    ) {
-
-      return res.status(400).json({
-        message:
-          "Some products not available",
-      });
-
-    }
-
-    let subtotal = 0;
-
-    const orderItems = [];
-
-    /* ================= PROCESS ================= */
-
-    for (const cartItem of items) {
-
-      const product =
-        products.find(
-          (p) =>
-            p._id.toString() ===
-            cartItem.productId
-        );
-
-      if (!product) {
-
-        return res.status(400).json({
-          message: "Product not found",
-        });
-
-      }
-
-      if (
-        product.totalStock <
-        cartItem.quantity
-      ) {
-
-        return res.status(400).json({
-          message:
-            `${product.title} is out of stock`,
-        });
-
-      }
-
-      const itemTotal =
-        product.price *
-        cartItem.quantity;
-
-      subtotal += itemTotal;
-
-      const commissionPercent = 10;
-
-      const commissionAmount =
-        (
-          itemTotal *
-          commissionPercent
-        ) / 100;
-
-      const sellerEarning =
-        itemTotal -
-        commissionAmount;
-
-        orderItems.push({
-
-          productId:
-            product._id,
-        
-          seller:
-            product.seller,
-        
-          title:
-            product.title,
-        
-          price:
-            product.price,
-        
-          quantity:
-            cartItem.quantity,
-        
-          thumbnail:
-            product.thumbnail,
-        
-          /* ================= VARIANT ================= */
-        
-          variantSku:
-            cartItem.variant?.sku || "",
-        
-          variantName:
-            cartItem.variant?.name || "",
-        
-          size:
-            cartItem.variant?.size || "",
-        
-          color:
-            cartItem.variant?.color || "",
-        
-          /* ================= EARNING ================= */
-        
-          commission:
-            commissionPercent,
-        
-          sellerEarning,
-        
-        });
-
-      /* STOCK REDUCE */
-
-      product.totalStock -=
-        cartItem.quantity;
-
-      await product.save();
-
-    }
-
-    /* ================= PRICING ================= */
-
-    const validDiscount =
-      discount > subtotal
-        ? 0
-        : discount;
-
-    const deliveryFee =
-      subtotal >= 999
-        ? 0
-        : 49;
-
-    const totalAmount =
-      subtotal -
-      validDiscount +
-      deliveryFee;
-
-    const estimatedDelivery =
-      new Date();
-
-    estimatedDelivery.setDate(
-      estimatedDelivery.getDate() + 5
-    );
-
-    /* ================= CREATE ================= */
-
-    const order =
-      await Order.create({
-        user: userId,
-        customer,
-        items: orderItems,
-        subtotal,
-        discount: validDiscount,
-        totalAmount,
-        paymentMethod,
-
-        paymentStatus:
-          paymentMethod === "COD"
-            ? "PENDING"
-            : "INITIATED",
-
-        status: "Pending",
-
-        estimatedDelivery,
-
-        statusHistory: [
-          {
-            status: "Pending",
-            updatedAt: new Date(),
-          },
-        ],
-      });
-
+    const shippingFee=subtotal>=999?0:49,totalAmount=subtotal+shippingFee;
+    const estimatedDelivery=new Date(Date.now()+5*86400000);
+    const order=await Order.create({user:req.user._id,customer,items:orderItems,subtotal,shippingFee,discount:0,totalAmount,paymentMethod,paymentStatus:paymentMethod==="COD"?"PENDING":"INITIATED",status:"Pending",estimatedDelivery,statusHistory:[{status:"Pending",updatedAt:new Date()}]});
     return res.status(201).json(order);
-
-  } catch (error) {
-
-    console.error(
-      "Create Order Error:",
-      error
-    );
-
-    return res.status(500).json({
-      message:
-        "Order creation failed",
-    });
-
+  } catch(error) {
+    for(const x of changed) { try { await Product.updateOne({_id:x.productId},{$inc:{"variants.$[v].stock":x.quantity,totalStock:x.quantity}},{arrayFilters:[{"v.sku":x.sku}]}); } catch(rollbackError) { console.error("Stock rollback failed",rollbackError); } }
+    console.error("Create Order Error:",error);
+    return res.status(500).json({success:false,message:"Order creation failed"});
   }
 };
-
-/* ======================================================
-   USER — MY ORDERS
-====================================================== */
 
 exports.getUserOrders = async (req, res) => {
   try {

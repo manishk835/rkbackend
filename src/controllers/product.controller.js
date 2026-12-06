@@ -1101,70 +1101,24 @@ exports.getAllProductsAdmin =
    DELETE PRODUCT
 ====================================================== */
 
-exports.deleteProduct = async (
-  req,
-  res
-) => {
+exports.deleteProduct = async (req,res) => {
   try {
-
-    const product =
-      await Product.findByIdAndUpdate(
-        req.params.id,
-        {
-          isDeleted: true,
-          isActive: false,
-        },
-        { new: true }
-      );
-
-    if (!product) {
-      return res.status(404).json({
-        message: "Product not found",
-      });
-    }
-
-    return res.json({
-      message: "Product deleted",
-    });
-
-  } catch (err) {
-
-    return res.status(500).json({
-      message: "Delete failed",
-    });
-  }
+    const filter={_id:req.params.id};
+    if(req.user?.role!=="admin") filter.seller=req.user._id;
+    const product=await Product.findOneAndUpdate(filter,{isDeleted:true,isActive:false},{new:true});
+    if(!product)return res.status(404).json({success:false,message:"Product not found or unauthorized"});
+    return res.json({success:true,message:"Product deactivated"});
+  } catch(error) { console.error("Delete product error",error); return res.status(500).json({success:false,message:"Delete failed"}); }
 };
 
-/* ======================================================
-   TOGGLE PRODUCT ACTIVE
-====================================================== */
-
-exports.toggleProductActive =
-  async (req, res) => {
-    try {
-
-      const product =
-        await Product.findById(
-          req.params.id
-        );
-
-      if (!product) {
-        return res.status(404).json({
-          message: "Not found",
-        });
-      }
-
-      product.isActive =
-        !product.isActive;
-
-      await product.save();
-
-      return res.json(product);
-
-    } catch (err) {
-
-      return res.status(500).json({
-        message: "Update failed",
-      });
-    }
-  };
+exports.toggleProductActive = async (req,res) => {
+  try {
+    const filter={_id:req.params.id};
+    if(req.user?.role!=="admin") filter.seller=req.user._id;
+    const product=await Product.findOne(filter);
+    if(!product)return res.status(404).json({success:false,message:"Product not found or unauthorized"});
+    product.isActive=!product.isActive;
+    await product.save();
+    return res.json({success:true,product});
+  } catch(error) { console.error("Toggle product error",error); return res.status(500).json({success:false,message:"Update failed"}); }
+};
