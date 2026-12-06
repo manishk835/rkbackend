@@ -931,7 +931,10 @@ exports.verifyResetOtp =
           .digest("hex");
 
       if (user.resetOtpAttempts >= 5) return res.status(429).json({ message: "Too many OTP attempts" });
-      if (user.resetOtpCode !== hash) {
+      const savedHash = Buffer.from(user.resetOtpCode || "", "hex");
+      const candidateHash = Buffer.from(hash, "hex");
+      const validOtp = savedHash.length === candidateHash.length && crypto.timingSafeEqual(savedHash, candidateHash);
+      if (!validOtp) {
 
         user.resetOtpAttempts += 1;
 
@@ -943,8 +946,8 @@ exports.verifyResetOtp =
         });
       }
 
-      user.resetPasswordAllowed =
-        true;
+      user.resetPasswordAllowed = true;
+      user.resetPasswordAllowedUntil = new Date(Date.now() + 10 * 60 * 1000);
 
       user.resetOtpCode =
         undefined;
@@ -1009,9 +1012,7 @@ exports.resetPassword =
         });
       }
 
-      if (
-        password.length < 8
-      ) {
+      if (typeof password !== "string" || password.length < 8) {
         return res.status(400).json({
           message:
             "Password must be at least 8 characters",
