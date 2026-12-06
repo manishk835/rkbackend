@@ -60,6 +60,7 @@ const {
 const {
   getAllOrders,
   adminCancelOrder,
+  adminRefundReturn,
 } = require(
   "../controllers/order.controller"
 );
@@ -380,6 +381,7 @@ router.get("/control/finance/withdrawals", guard("payouts.manage"), adminMgmt.wi
 router.patch("/control/finance/withdrawals/:id", guard("payouts.manage"), adminMgmt.withdrawalStatus);
 router.get("/control/returns", guard("returns.manage"), adminMgmt.returns);
 router.patch("/control/returns/:id", guard("returns.manage"), adminMgmt.returnUpdate);
+router.post("/control/returns/:id/refund", guard("returns.manage"), adminRefundReturn);
 
 router.get("/control/coupons", guard("coupons.manage"), adminMgmt.coupons);
 router.post("/control/coupons", guard("coupons.manage"), adminMgmt.couponCreate);
