@@ -48,10 +48,7 @@ exports.adminAuth = async (
 
     /* ================= USER ================= */
 
-    const user =
-      await User.findById(
-        decoded.id
-      );
+    const user = await User.findById(decoded.id).select("_id name email role tokenVersion isBlocked isVerified sellerStatus profileImage createdAt");
 
     if (!user) {
       return res.status(401).json({
