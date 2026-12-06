@@ -1503,10 +1503,11 @@ exports.adminCancelOrder = async (req,res) => {
           if(!item.variantSku) throw new Error("Order item SKU missing; manual stock reconciliation required");
           const productUpdate=await Product.updateOne({_id:item.productId,"variants.sku":item.variantSku},{$inc:{"variants.$.stock":qty,totalStock:qty},$set:{inStock:true}},{session});
           if(!productUpdate.matchedCount) throw new Error("Could not restore stock for "+item.variantSku);
-          await Inventory.findOneAndUpdate(
+          await syncSkuStock(item.productId,item.variantSku,session);
+          await Inventory.updateOne(
             {product:item.productId,variantSku:item.variantSku},
-            {$setOnInsert:{seller:item.seller,lowStockThreshold:5},$inc:{available:qty},$push:{movements:{type:"release",quantity:qty,reason:"Super Admin order cancellation",createdBy:req.user._id}}},
-            {upsert:true,new:true,session}
+            {$push:{movements:{type:"release",quantity:qty,reason:"Super Admin order cancellation",createdBy:req.user._id}}},
+            {session}
           );
         }
         current.stockRestoredAt=new Date();
@@ -1586,10 +1587,11 @@ exports.adminRefundReturn = async (req,res) => {
       if(!request.stockRestoredAt){
         const updated=await Product.updateOne({_id:product._id,"variants.sku":request.variantSku},{$inc:{"variants.$.stock":request.quantity,totalStock:request.quantity},$set:{inStock:true}},{session});
         if(!updated.matchedCount) throw new Error("Could not restore returned product variant stock");
-        await Inventory.findOneAndUpdate(
+        await syncSkuStock(product._id,request.variantSku,session);
+        await Inventory.updateOne(
           {product:product._id,variantSku:request.variantSku},
-          {$setOnInsert:{seller:product.seller,lowStockThreshold:product.lowStockThreshold||5},$inc:{available:request.quantity},$push:{movements:{type:"in",quantity:request.quantity,reason:"Accepted customer return",createdBy:req.user._id}}},
-          {upsert:true,new:true,session}
+          {$push:{movements:{type:"in",quantity:request.quantity,reason:"Accepted customer return",createdBy:req.user._id}}},
+          {session}
         );
         const finalized=await ReturnRequest.updateOne(
           {_id:request._id,status:"received",stockRestoredAt:{$exists:false}},
