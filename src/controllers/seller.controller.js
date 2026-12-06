@@ -1,6 +1,7 @@
 // src/controllers/seller.controller.js
 
 const Product = require("../models/Product");
+const Category = require("../models/Category");
 const Order = require("../models/Order");
 const User = require("../models/User");
 const WalletTransaction = require("../models/WalletTransaction");
@@ -489,6 +490,11 @@ exports.updateSellerProduct =
         }
       );
 
+      if (product.category !== "fashion" || !product.subCategory || !["men","women","kids","ethnic-wear","western-wear","traditional-indian-wear","casual-wear","formal-wear","sportswear","winter-wear","footwear","sneakers","sandals-slippers","bags-wallets","accessories","watches","jewellery","belts-sunglasses","beauty-accessories"].includes(product.subCategory) || !(await Category.exists({slug:product.subCategory,isActive:true}))) return res.status(422).json({message:"Seller listings must use an active fashion subcategory"});
+      const variantSkus=(product.variants||[]).map(v=>String(v.sku||"").toUpperCase());
+      if(!variantSkus.length || variantSkus.some((sku,index)=>!sku || variantSkus.indexOf(sku)!==index) || (product.variants||[]).some(v=>!Number.isFinite(Number(v.stock))||Number(v.stock)<0)) return res.status(422).json({message:"Valid unique variant SKUs and non-negative stock are required"});
+      const skuConflict=await Product.findOne({_id:{$ne:product._id},"variants.sku":{$in:variantSkus}}).select("_id");
+      if(skuConflict)return res.status(409).json({message:"One or more variant SKUs are already in use"});
       if (product.originalPrice !== undefined && product.originalPrice !== null && Number(product.originalPrice) < Number(product.price)) return res.status(422).json({message:"Original price cannot be lower than selling price"});
       product.discountPercent = Number(product.originalPrice) > Number(product.price) ? Math.round(((Number(product.originalPrice)-Number(product.price))/Number(product.originalPrice))*100) : 0;
 
