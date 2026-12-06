@@ -30,17 +30,26 @@ router.post("/razorpay",async(req,res)=>{
     const refundEntity=event.payload?.refund?.entity;
     if(["payment.authorized","payment.captured","payment.failed"].includes(event.event)){
       if(!paymentEntity?.order_id||!paymentEntity?.id)throw new Error("Payment webhook payload is incomplete");
-      const order=await Order.findOne({"razorpay.orderId":paymentEntity.order_id});
+      const paymentRecord=await Payment.findOne({providerOrderId:paymentEntity.order_id});
+      const order=paymentRecord?await Order.findById(paymentRecord.order):await Order.findOne({"razorpay.orderId":paymentEntity.order_id});
       if(!order){ledger.status="completed";ledger.processedAt=new Date();await ledger.save();return res.status(200).json({success:true,ignored:true});}
       if(Number(paymentEntity.amount)!==Math.round(Number(order.totalAmount)*100)||paymentEntity.currency!=="INR")throw new Error("Razorpay webhook amount or currency mismatch");
       if(event.event==="payment.captured"){
-        if(order.status==="Cancelled"){order.paymentLogs.push({event:"payment.captured.cancelled_order",payload:{paymentId:paymentEntity.id,webhookEventId:event.id}});await order.save();}
-        else if(order.paymentStatus!=="PAID"){
-          order.paymentStatus="PAID";order.status="Confirmed";order.razorpay.paymentId=paymentEntity.id;
-          order.paymentLogs.push({event:event.event,payload:{paymentId:paymentEntity.id,webhookEventId:event.id,amount:paymentEntity.amount,currency:paymentEntity.currency}});
+        if(order.status==="Cancelled"){
+          order.paymentLogs.push({event:"payment.captured.cancelled_order",payload:{paymentId:paymentEntity.id,webhookEventId:event.id}});
           await order.save();
+        }else if(order.paymentStatus==="PAID"&&String(order.razorpay?.paymentId)!==String(paymentEntity.id)){
+          await Payment.findOneAndUpdate({providerOrderId:paymentEntity.order_id},{$set:{order:order._id,user:order.user,provider:"razorpay",providerPaymentId:paymentEntity.id,amount:Number(paymentEntity.amount)/100,currency:"INR",status:"captured",method:paymentEntity.method,metadata:{duplicatePayment:true,manualRefundReviewRequired:true}},$addToSet:{webhookEventIds:event.id}},{upsert:true,new:true,setDefaultsOnInsert:true});
+          order.paymentLogs.push({event:"payment.duplicate_capture_review",payload:{paymentId:paymentEntity.id,webhookEventId:event.id}});
+          await order.save();
+        }else{
+          if(order.paymentStatus!=="PAID"){
+            order.paymentStatus="PAID";order.status="Confirmed";order.razorpay.paymentId=paymentEntity.id;
+            order.paymentLogs.push({event:event.event,payload:{paymentId:paymentEntity.id,webhookEventId:event.id,amount:paymentEntity.amount,currency:paymentEntity.currency}});
+            await order.save();
+          }
+          await Payment.findOneAndUpdate({providerOrderId:paymentEntity.order_id},{$set:{order:order._id,user:order.user,provider:"razorpay",providerPaymentId:paymentEntity.id,amount:Number(paymentEntity.amount)/100,currency:"INR",status:"captured",method:paymentEntity.method},$addToSet:{webhookEventIds:event.id}},{upsert:true,new:true,setDefaultsOnInsert:true});
         }
-        await Payment.findOneAndUpdate({providerOrderId:paymentEntity.order_id},{$set:{order:order._id,user:order.user,provider:"razorpay",providerPaymentId:paymentEntity.id,amount:Number(paymentEntity.amount)/100,currency:"INR",status:"captured",method:paymentEntity.method},$addToSet:{webhookEventIds:event.id}},{upsert:true,new:true,setDefaultsOnInsert:true});
       }else if(event.event==="payment.authorized"){
         if(order.paymentStatus!=="PAID"){order.paymentStatus="AUTHORIZED";await order.save();}
         await Payment.findOneAndUpdate({providerOrderId:paymentEntity.order_id},{$set:{providerPaymentId:paymentEntity.id,status:"authorized",method:paymentEntity.method},$addToSet:{webhookEventIds:event.id}},{upsert:true,new:true,setDefaultsOnInsert:true});
