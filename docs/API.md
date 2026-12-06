@@ -14,3 +14,102 @@ Existing User, Product (embedded variants/images), Category, Cart, Address, Orde
 
 ## Migration
 After setting MONGO_URI, run `npm run seed:fashion` to create the fashion-only category tree. Run `npm run sync:marketplace` once to backfill embedded product variants, stock, historical order line snapshots, Razorpay/COD payment records and legacy user wishlists into the normalized marketplace collections. The migration is idempotent; take a database backup before running it in production.
+
+
+## Detailed customer and marketplace API contracts
+
+All endpoints are prefixed with `/api`. Protected endpoints accept the existing HttpOnly JWT cookie or `Authorization: Bearer <token>`. JSON endpoints use `Content-Type: application/json`. IDs are MongoDB ObjectIds. List endpoints use `page` and `limit`; limits are bounded by the server.
+
+### Authentication and customer data
+
+| Method | Endpoint | Request | Success response |
+|---|---|---|---|
+| POST | `/auth/register` | `{name,phone,password}` | Created customer/user |
+| POST | `/auth/login` | `{phone,password}` | Authenticated user; JWT is issued using the configured auth mechanism |
+| GET | `/auth/me` | Auth required | Current user profile |
+| GET / POST | `/address` | GET: none; POST: address fields `{name,phone,address,city,state,pincode,...}` | Address list / created address |
+| GET / PUT / DELETE | `/address/:id` | PUT: address fields | Owned address / updated or deleted address |
+| PATCH | `/address/:id/default` | No body | Updated default address |
+| GET | `/profile` | Auth required | `{success,profile}` |
+| PUT | `/profile` | `{dateOfBirth?,gender?,preferences?,marketingOptIn?}` | `{success,profile}` |
+
+### Catalog and search
+
+| Method | Endpoint | Request/query | Success response |
+|---|---|---|---|
+| GET | `/products` | `category?,filter=featured\|new\|best,sort?,page?,limit?` | Product list or `{products,total,...}` |
+| GET | `/products/all` | `category?,brand?,rating?,minPrice?,maxPrice?,available?,sort?,page?,limit?` | `{products,total,page,totalPages,filters}` |
+| GET | `/products/search` | `q,page,limit,category?,brand?,rating?,minPrice?,maxPrice?,available?,sort?` | `{success,products,total,pagination:{page,limit,totalPages}}` |
+| GET | `/products/category/:category` | `type?,brand?,rating?,minPrice?,maxPrice?,attributes?,available?,sort?,page?,limit?` | `{success,products,total,pagination,filters}` |
+| GET | `/products/slug/:slug` | Slug path | Public approved product |
+| GET | `/products/id/:id` | Product ID path | `{product}` for active, approved products |
+
+Search and category filters only return active, approved, non-deleted catalog products. Product listing is fashion-only: the catalog root is `fashion`; `subCategory` must be one of the seeded fashion taxonomy slugs. Supported subcategories include men, women, kids, ethnic-wear, western-wear, traditional-indian-wear, casual-wear, formal-wear, sportswear, winter-wear, footwear, sneakers, sandals-slippers, bags-wallets, accessories, watches, jewellery, belts-sunglasses and beauty-accessories.
+
+### Cart and wishlist
+
+| Method | Endpoint | Request | Success response |
+|---|---|---|---|
+| GET | `/cart` | Auth required | Persisted cart |
+| POST | `/cart/add` | `{productId,quantity,variant:{sku,attributes?}}` | Updated persisted cart |
+| PUT | `/cart/update` | `{productId,sku,quantity}` | Updated persisted cart |
+| DELETE | `/cart/remove` | `{productId,sku}` | Updated persisted cart |
+| DELETE | `/cart/clear` | No body | Cleared persisted cart |
+| GET | `/wishlist` | Auth required | Persisted wishlist |
+| POST | `/wishlist` | `{productId}` | Updated wishlist |
+| DELETE | `/wishlist/:productId` | Product ID path | Updated wishlist |
+| GET | `/wishlist/check/:productId` | Product ID path | Membership result |
+
+### Orders and payments
+
+| Method | Endpoint | Request | Success response |
+|---|---|---|---|
+| POST | `/orders` | `{customer:{name,phone,address,city,pincode,...},items:[{productId,quantity,variant:{sku}}],paymentMethod:"COD"\|"RAZORPAY"}` | Created order; server calculates prices and reserves stock |
+| GET | `/orders/my` | Auth required; pagination where supported | Customer's order history |
+| GET | `/orders/:id` | Auth required | Only the owning customer's order |
+| PUT | `/orders/:id/cancel` | No body | Updated cancellation state where eligible |
+| PUT | `/orders/:id/return` | `{reason?,details?}` | Return request submitted for review |
+| GET | `/orders/:id/invoice` | Auth required | Invoice for the owning customer |
+| POST | `/orders/razorpay/create` | Order/payment details accepted by the controller | Razorpay order details |
+| POST | `/orders/razorpay/verify` | Razorpay order/payment IDs and signature | Verified payment/order state |
+| POST | `/webhook/razorpay` | Raw Razorpay webhook body + signature header | Idempotent webhook acknowledgement |
+
+Never trust client-supplied product prices, discounts, seller identity, payment status or inventory counts. The order service reloads catalog prices and validates the SKU and available quantity server-side. Razorpay capture is confirmed by signature-verified webhook/verification handling.
+
+### Seller APIs
+
+| Method | Endpoint | Request | Success response |
+|---|---|---|---|
+| POST | `/marketplace/seller/apply` | `{storeName,slug,description?,contactEmail?,contactPhone,gstin?}` | Pending seller application |
+| GET | `/products/seller/my-products` | Approved seller auth | Seller-owned products |
+| POST | `/products/seller/create` | Fashion product fields, variants and uploaded images | Created pending-review product |
+| PUT | `/products/seller/update/:id` | Allowed product fields and optional images | Updated seller-owned product |
+| PATCH | `/products/seller/toggle/:id` | No body | Updated active state |
+| DELETE | `/products/seller/delete/:id` | Product ID path | Soft-deactivated owned product |
+| GET | `/marketplace/seller/orders` | Approved seller auth; pagination | Only this seller's order lines |
+| PATCH | `/marketplace/seller/orders/:id/status` | `{status:"Confirmed"\|"Packed"\|"Shipped"\|"Delivered"}` | Updated only this seller's lines |
+
+Seller-created products remain unavailable publicly until approved by an administrator. Product images are uploaded through the configured Cloudinary middleware; clients must not submit Cloudinary secrets.
+
+### Super Admin APIs
+
+| Method | Endpoint | Request | Success response |
+|---|---|---|---|
+| GET | `/products/admin/all` | Admin auth | Product catalog including moderation state |
+| GET | `/products/admin/pending` | Admin auth | Pending products |
+| PUT | `/products/admin/approve/:id` | Product ID path | Approved product |
+| PUT | `/products/admin/update/:id` | Allowed product fields | Updated product |
+| GET | `/marketplace/admin/sellers` | `status?,page?,limit?` | Paginated seller applications |
+| PATCH | `/marketplace/admin/sellers/:id/status` | `{status:"approved"\|"rejected"\|"suspended"}` | Updated seller status |
+| POST / PATCH / DELETE | `/marketplace/admin/brands`, `/marketplace/admin/brands/:id` | Brand fields | Created/updated/deactivated brand |
+| POST / PATCH / DELETE | `/marketplace/admin/banners`, `/marketplace/admin/banners/:id` | Banner fields | Created/updated/deleted banner |
+| GET | `/marketplace/admin/payments` | `status?,page?,limit?` | Paginated payment records |
+| GET | `/marketplace/admin/reviews` | `status?,page?,limit?` | Review moderation queue |
+| PATCH | `/marketplace/admin/reviews/:id` | `{status:"approved"\|"rejected"}` | Moderated review |
+| GET / PATCH | `/marketplace/admin/returns`, `/marketplace/admin/returns/:id` | PATCH: `{status,resolution?,adminNote?}` | Return queue / updated request |
+| GET | `/marketplace/admin/inventory` | `lowStock?,page?,limit?` | Inventory list |
+| PATCH | `/marketplace/admin/inventory/adjust` | `{productId,sku,quantity,reason}` | Updated stock and movement record |
+
+### Standard error handling
+
+Validation failures return HTTP 400 or 422 with a JSON `message`; unauthenticated requests return 401; unauthorized role/ownership requests return 403 or 404; missing resources return 404; stock conflicts return 409; unexpected errors return 500 with a generic production message. Clients must treat non-2xx responses as failures and must not assume a write succeeded unless the API confirms it.
