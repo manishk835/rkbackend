@@ -1,6 +1,7 @@
 // src/middlewares/auth.middleware.js
 
 const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
 
 const User = require("../models/User");
 
@@ -146,6 +147,7 @@ exports.protect =
       /* ================= ATTACH USER ================= */
 
       req.user = user;
+      req.authTokenSource = req.cookies?.token === token ? "cookie" : "bearer";
 
       next();
 
@@ -313,3 +315,7 @@ exports.optionalAuth =
       next();
     }
   };
+
+// Customer is the public-facing name; legacy records remain stored as "user".
+exports.customerOnly = [exports.protect, exports.requireRole("user", "customer")];
+exports.superAdminOnly = [exports.protect, exports.requireRole("admin")];
