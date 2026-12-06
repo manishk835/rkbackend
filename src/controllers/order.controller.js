@@ -7,7 +7,7 @@ const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const Product = require("../models/Product");
 const WalletTransaction = require("../models/WalletTransaction");
-const { Payment, ProductVariant, Inventory, ReturnRequest, OrderItem } = require("../models/MarketplaceModels");
+const { Payment, ProductVariant, Inventory, ReturnRequest, OrderItem, Seller } = require("../models/MarketplaceModels");
 
 const Razorpay = require("razorpay");
 const crypto = require("crypto");
@@ -112,7 +112,7 @@ exports.createOrder = async (req,res) => {
         const updated=await Product.updateOne({_id:product._id,isActive:true,isApproved:true,variants:{$elemMatch:{sku,stock:{$gte:item.quantity},isActive:{$ne:false}}}},{$inc:{"variants.$.stock":-item.quantity,totalStock:-item.quantity}},{session});
         if(!updated.modifiedCount)throw Object.assign(new Error("Insufficient stock for "+(product.title||product.name)),{statusCode:409});
         await syncSkuStock(product._id,sku,session);
-        const line=price*item.quantity;subtotal+=line;const commission=10,commissionAmount=line*commission/100;
+        const line=price*item.quantity;subtotal+=line;const sellerProfile=await Seller.findOne({user:product.seller}).select("commissionRate").session(session);const commission=Math.max(0,Math.min(100,Number(sellerProfile?.commissionRate??10)));const commissionAmount=Math.round(line*commission)/100;
         const attrs=variant.attributes?.toObject?.()||variant.attributes||{};
         orderItems.push({productId:product._id,seller:product.seller,title:product.title||product.name,price,quantity:item.quantity,thumbnail:product.thumbnail||product.images?.[0]?.url||"",variantSku:sku,variantName:variant.name||"",size:attrs.size||"",color:attrs.color||"",commission,commissionAmount,sellerEarning:line-commissionAmount,status:"Pending"});
       }
