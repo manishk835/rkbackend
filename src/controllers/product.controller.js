@@ -46,6 +46,8 @@ exports.createProduct = async (req, res) => {
       images = [],
       thumbnail,
       brand,
+      originalPrice,
+      discountPercent,
     } = req.body;
 
     /* ================= NORMALIZE ================= */
@@ -60,7 +62,7 @@ exports.createProduct = async (req, res) => {
       });
     }
 
-    if (!variants.length) {
+    if (!Array.isArray(variants) || !variants.length || variants.length > 100) {
       return res.status(400).json({
         message: "At least one variant required",
       });
@@ -116,10 +118,10 @@ exports.createProduct = async (req, res) => {
 
     /* ================= STOCK ================= */
 
-    const totalStock = variants.reduce(
-      (acc, v) => acc + (Number(v.stock) || 0),
-      0
-    );
+    if (variants.some(v => !v?.sku || !Number.isFinite(Number(v.stock)) || Number(v.stock) < 0 || (v.priceOverride !== undefined && Number(v.priceOverride) < 0))) return res.status(422).json({success:false,message:"Each variant needs a SKU and valid non-negative stock and price"});
+    if (originalPrice !== undefined && Number(originalPrice) < Number(price)) return res.status(422).json({success:false,message:"Original price cannot be lower than selling price"});
+    if (discountPercent !== undefined && (!Number.isFinite(Number(discountPercent)) || Number(discountPercent) < 0 || Number(discountPercent) > 100)) return res.status(422).json({success:false,message:"Discount must be between 0 and 100"});
+    const totalStock = variants.reduce((acc, v) => acc + Number(v.stock), 0);
 
     /* ================= SLUG ================= */
 
@@ -148,6 +150,11 @@ exports.createProduct = async (req, res) => {
       subCategory: taxonomy.subCategory,
 
       brand,
+      originalPrice: originalPrice === undefined ? undefined : Number(originalPrice),
+      discountPercent: discountPercent === undefined ? 0 : Number(discountPercent),
+      isApproved: false,
+      isActive: false,
+      status: "pending",
 
       attributes,
       variants,
