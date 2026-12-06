@@ -496,7 +496,7 @@ const rejectSeller = async (req, res) => {
     const seller = await Seller.findOne({ user: req.params.id }) || await Seller.findById(req.params.id);
     const userId = seller?.user || req.params.id;
     const user = await User.findById(userId);
-    if (!user || user.role === "admin") return res.status(404).json({ message: "Seller application not found" });
+    if (!user || user.role === "admin" || (!seller && user.sellerStatus !== "pending")) return res.status(404).json({ message: "Seller application not found" });
     if (seller) {
       seller.status = "rejected";
       await seller.save();
