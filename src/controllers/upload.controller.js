@@ -95,24 +95,9 @@ exports.uploadMultipleImages =
           req.files.map(
             async (file) => {
 
-              const result =
-                await cloudinary.uploader.upload(
-                  file.path,
-                  {
-                    folder:
-                      "rkfashion/products",
-
-                    resource_type:
-                      "image",
-                  }
-                );
-
               return {
-                url:
-                  result.secure_url,
-
-                public_id:
-                  result.public_id,
+                url: file.path,
+                public_id: file.filename || file.public_id,
               };
             }
           )
