@@ -109,7 +109,7 @@ exports.createOrder = async (req,res) => {
     if(!checkoutRequestId)return res.status(428).json({success:false,message:"Idempotency-Key header is required for checkout"});
     if(checkoutRequestId.length<16||checkoutRequestId.length>100)return res.status(422).json({success:false,message:"Invalid checkout idempotency key"});
     if(checkoutRequestId){const prior=await Order.findOne({checkoutRequestId,user:req.user._id});if(prior)return res.status(200).json(prior);}
-    if(!customer?.name||!/^[6-9]\\d{9}$/.test(customer.phone||"")||!customer.address||!customer.city||!/^\\d{6}$/.test(customer.pincode||""))
+    if(!customer?.name||!/^[6-9]\d{9}$/.test(customer.phone||"")||!customer.address||!customer.city||!/^\d{6}$/.test(customer.pincode||""))
       return res.status(422).json({success:false,message:"Valid customer name, Indian mobile, address, city and PIN code are required"});
     if(!Array.isArray(items)||!items.length||items.length>30)return res.status(422).json({success:false,message:"Order must contain 1-30 items"});
     if(!["COD","RAZORPAY"].includes(paymentMethod))return res.status(422).json({success:false,message:"Invalid payment method"});
