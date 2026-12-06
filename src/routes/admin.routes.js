@@ -189,7 +189,7 @@ router.get(
       message:
         "Admin authorized",
 
-      admin: req.user,
+      admin: { _id: req.user._id, name: req.user.name, email: req.user.email, role: "super_admin", isVerified: req.user.isVerified },
     });
   }
 );
