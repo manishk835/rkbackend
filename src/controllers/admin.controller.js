@@ -8,6 +8,7 @@ const AdminLog = require("../models/AdminLog");
 const speakeasy = require("speakeasy");
 const QRCode = require("qrcode");
 const nodemailer = require("nodemailer");
+const { setCsrfCookie, clearCsrfCookie } = require("../middlewares/csrf.middleware");
 
 /* ======================================================
    ENV CHECK
@@ -42,7 +43,7 @@ const generateToken = (admin) => {
     },
     process.env.JWT_SECRET,
     {
-      expiresIn: "1d",
+      expiresIn: "4h",
     }
   );
 };
@@ -56,7 +57,7 @@ const setAdminCookie = (res, token) => {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "strict",
-    maxAge: 24 * 60 * 60 * 1000,
+    maxAge: 4 * 60 * 60 * 1000,
   });
 };
 
@@ -131,6 +132,7 @@ const adminLogin = async (req, res) => {
     const token = generateToken(admin);
 
     setAdminCookie(res, token);
+    setCsrfCookie(res);
 
     /* ================= LOGIN ALERT ================= */
 
