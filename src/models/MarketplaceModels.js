@@ -19,3 +19,5 @@ exports.ReturnRequest.schema.index({order:1,user:1});
 exports.Brand.schema.index({isActive:1,isFeatured:1,name:1});
 exports.Banner.schema.index({placement:1,isActive:1,sortOrder:1});
 exports.OrderItem.schema.index({order:1,product:1,variantSku:1},{unique:true});
+
+exports.RazorpayWebhookEvent=model("RazorpayWebhookEvent",{eventId:{type:String,required:true,unique:true,index:true},eventType:String,status:{type:String,enum:["processing","completed","failed"],default:"processing",index:true},attempts:{type:Number,default:1},processingAt:Date,processedAt:Date,payloadHash:String,error:String});
