@@ -21,7 +21,7 @@ const {
   toggleSellerProductStatus,
 
   getWalletTransactions,
-  withdrawFromWallet,
+  withdrawFromWallet,\n  getSellerProfile, updateSellerProfile, getSellerInventory, adjustSellerInventory,\n  getSellerReviews, replySellerReview, getSellerReturns, updateSellerReturn,\n  getSellerNotifications, markSellerNotificationRead, markAllSellerNotificationsRead,\n  updateSellerOrderStatus,
 } = require("../controllers/seller.controller");
 
 /* ======================================================
