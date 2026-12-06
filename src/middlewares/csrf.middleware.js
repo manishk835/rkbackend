@@ -28,7 +28,7 @@ exports.clearCsrfCookie = (res) => {
 };
 
 exports.requireCsrf = (req, res, next) => {
-  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();\n  if (req.originalUrl.startsWith("/api/webhook")) return next();
 
   // Explicit bearer-token clients do not rely on ambient browser cookies.
   const auth = req.headers.authorization || "";
