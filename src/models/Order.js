@@ -140,7 +140,7 @@ const OrderSchema =
     {
       /* ================= ORDER NUMBER ================= */
 
-      orderNumber: {
+      checkoutRequestId: { type:String, trim:true, unique:true, sparse:true, maxlength:100 },\n\n      orderNumber: {
         type: String,
 
         unique: true,
