@@ -21,9 +21,8 @@ const {
    MIDDLEWARES
 ====================================================== */
 
-const {
-  ...customerAccess,
-} = require("../middlewares/auth.middleware");
+const { protect, requireRole } = require("../middlewares/auth.middleware");
+const customerAccess = [protect, requireRole("user", "customer")];
 
 /* ======================================================
    PROTECTED ROUTES
@@ -32,42 +31,42 @@ const {
 /* CREATE ADDRESS */
 router.post(
   "/",
-  protect,
+  ...customerAccess,
   createAddress
 );
 
 /* GET ALL USER ADDRESSES */
 router.get(
   "/",
-  protect,
+  ...customerAccess,
   getUserAddresses
 );
 
 /* GET SINGLE ADDRESS */
 router.get(
   "/:id",
-  protect,
+  ...customerAccess,
   getSingleAddress
 );
 
 /* UPDATE ADDRESS */
 router.put(
   "/:id",
-  protect,
+  ...customerAccess,
   updateAddress
 );
 
 /* DELETE ADDRESS */
 router.delete(
   "/:id",
-  protect,
+  ...customerAccess,
   deleteAddress
 );
 
 /* SET DEFAULT ADDRESS */
 router.patch(
   "/:id/default",
-  protect,
+  ...customerAccess,
   setDefaultAddress
 );
 
