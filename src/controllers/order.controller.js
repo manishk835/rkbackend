@@ -1490,6 +1490,17 @@ exports.adminCancelOrder = async (req,res) => {
       return res.status(409).json({success:false,message:"This paid order requires a separately confirmed manual refund before cancellation"});
     }
 
+    if(order.paymentMethod==="RAZORPAY"&&order.paymentStatus==="REFUNDED"){
+      let ledger=await Payment.findOne({order:order._id});
+      if(!ledger) ledger=new Payment({order:order._id,user:order.user,provider:"razorpay",providerPaymentId:order.razorpay?.paymentId,amount:order.totalAmount});
+      if(ledger.status!=="refunded"||Number(ledger.refundAmount)<Number(order.totalAmount)){
+        ledger.status="refunded";
+        ledger.refundAmount=Number(order.totalAmount);
+        ledger.metadata={...(ledger.metadata||{}),adminCancellation:true};
+        await ledger.save();
+      }
+    }
+
     session=await mongoose.startSession();
     await session.withTransaction(async()=>{
       const current=await Order.findById(order._id).session(session);
