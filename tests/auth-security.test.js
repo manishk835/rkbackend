@@ -63,7 +63,7 @@ test("CSRF rejects cookie-authenticated mutation without matching header", () =>
 });
 
 test("CSRF accepts matching cookie and request header", () => {
-  const req = { method: "PATCH", originalUrl: "/api/profile", cookies: { token: "session", rk_csrf: "a".repeat(64) }, get: (name) => name === "x-csrf-token" ? "a".repeat(64) : undefined };
+  const req = { method: "PATCH", originalUrl: "/api/profile", cookies: { token: "session", rk_csrf: "a".repeat(64) }, get: (name) => name === "x-csrf-token" ? "a".repeat(64) : name === "origin" ? "http://localhost:3000" : undefined };
   const { nextCalled } = invoke(requireCsrf, req);
   assert.equal(nextCalled, true);
 });
@@ -89,9 +89,20 @@ test("CSRF rejects a valid token sent from an untrusted origin", () => {
     method: "POST",
     originalUrl: "/api/cart",
     cookies: { token: "session", rk_csrf: "a".repeat(64) },
-    get: (name) => name === "x-csrf-token" ? "a".repeat(64) : name === "origin" ? "https://attacker.example" : undefined,
+    get: (name) => name === "x-csrf-token" ? "a".repeat(64) : name === "origin" ? "https://attacker.example" : name === "sec-fetch-site" ? "same-site" : undefined,
   };
   const { res, nextCalled } = invoke(requireCsrf, req);
   assert.equal(res.statusCode, 403);
   assert.equal(nextCalled, false);
+});
+
+test("CSRF allows same-site requests from the exact trusted frontend origin when legacy clients omit the token header", () => {
+  const req = {
+    method: "POST",
+    originalUrl: "/api/cart",
+    cookies: { token: "session" },
+    get: (name) => name === "origin" ? "http://localhost:3000" : name === "sec-fetch-site" ? "same-site" : undefined,
+  };
+  const { nextCalled } = invoke(requireCsrf, req);
+  assert.equal(nextCalled, true);
 });
