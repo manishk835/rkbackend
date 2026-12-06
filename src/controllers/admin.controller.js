@@ -209,11 +209,8 @@ const adminLogout = async (req, res) => {
       await user.save();
     }
 
-    res.cookie("admin_token", "", {
-      httpOnly: true,
-      expires: new Date(0),
-      sameSite: "strict",
-    });
+    res.clearCookie("admin_token", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/" });
+    clearCsrfCookie(res);
 
     return res.json({
       success: true,
