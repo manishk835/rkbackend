@@ -156,7 +156,7 @@ All endpoints below are mounted under `/api/admin`. They require the dedicated `
 | GET/PATCH | `/admin/control/sellers`, `/sellers/:id/status` | sellers.manage | Applications, approval, rejection, suspension and reactivation |
 | GET | `/admin/control/sellers/:id/performance` | sellers.manage | Delivered sales, units, commission, earnings and top products |
 | GET/PATCH | `/admin/control/customers`, `/customers/:id/block` | customers.manage | Customer accounts and order activity aggregates |
-| GET/GET/PATCH | `/admin/control/orders`, `/orders/:id`, `/orders/:id/status` | orders.manage | Filter orders, view payment/return details and advance valid fulfilment transitions |
+| GET/GET/PATCH/POST | `/admin/control/orders`, `/orders/:id`, `/orders/:id/status`, `/orders/:id/cancel` | orders.manage | Filter orders, view payment/return details, advance valid fulfilment transitions and cancel eligible unshipped orders |
 | GET | `/admin/control/finance/summary`, `/finance/payments` | finance.read | Payment status, refund totals and delivered-line commission summary |
 | GET/PATCH | `/admin/control/finance/withdrawals`, `/finance/withdrawals/:id` | payouts.manage | Review, approve, reject and mark seller payouts paid |
 | GET/PATCH | `/admin/control/returns`, `/returns/:id` | returns.manage | Return review and status transitions; refund status must follow the payment refund workflow |
