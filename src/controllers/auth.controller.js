@@ -129,15 +129,15 @@ exports.register =
 
       /* ================= VALIDATION ================= */
 
-      if (
-        !name ||
-        !phone ||
-        !password
-      ) {
+      if (!name || !phone || !password) {
         return res.status(400).json({
           message:
             "Name, phone and password required",
         });
+      }
+
+      if (!email || !/^\S+@\S+\.\S+$/.test(String(email).trim())) {
+        return res.status(422).json({ message: "A valid email is required for OTP delivery" });
       }
 
       if (
@@ -593,7 +593,6 @@ exports.login =
         );
 
       res.cookie("token", token, cookieOptions);
-      setCsrfCookie(res);
       setCsrfCookie(res);
 
       return res.json({
