@@ -511,7 +511,9 @@ exports.searchProducts = async (
       return res.json([]);
     }
 
-    const regex = new RegExp(q, "i");
+    if (q.length > 80) return res.status(422).json({success:false,message:"Search query is too long"});
+    const safeQuery = q.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\    const regex = new RegExp(q, "i");");
+    const regex = new RegExp(safeQuery, "i");
 
     const products =
       await Product.find({
@@ -568,8 +570,8 @@ exports.getAllProducts = async (
       category,
     } = req.query;
 
-    page = Number(page) || 1;
-    limit = Number(limit) || 12;
+    page = Math.max(1, Number(page) || 1);
+    limit = Math.max(1, Math.min(60, Number(limit) || 12));
 
     const skip =
       (page - 1) * limit;
@@ -610,6 +612,8 @@ exports.getAllProducts = async (
         query.isBestSeller = true;
       }
     }
+
+    if (req.query.available === "true") query.totalStock = { $gt: 0 };
 
     if (brand) {
       query.brand = {
