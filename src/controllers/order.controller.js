@@ -7,6 +7,7 @@ const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const Product = require("../models/Product");
 const WalletTransaction = require("../models/WalletTransaction");
+const Payment = require("../models/MarketplaceModels").Payment;
 
 const Razorpay = require("razorpay");
 const crypto = require("crypto");
@@ -21,18 +22,14 @@ const razorpay = new Razorpay({
 ====================================================== */
 
 const restoreOrderStock = async (order) => {
-
-  for (const item of order.items) {
-
-    const product = await Product.findById(
-      item.productId
-    );
-
-    if (!product) continue;
-
-    product.totalStock += item.quantity;
-
-    await product.save();
+  for (const item of order.items || []) {
+    const qty=Number(item.quantity)||0;
+    if(!qty) continue;
+    if(item.variantSku) {
+      await Product.updateOne({_id:item.productId,"variants.sku":item.variantSku},{$inc:{"variants.$.stock":qty,totalStock:qty}});
+    } else {
+      await Product.updateOne({_id:item.productId},{$inc:{totalStock:qty}});
+    }
   }
 };
 
@@ -96,7 +93,7 @@ exports.createOrder = async (req, res) => {
       const variant=product.variants.find(v=>v.sku===sku&&v.isActive!==false);
       if(!variant) return res.status(400).json({success:false,message:"Selected variant is unavailable for "+(product.title||product.name)});
       const price=Number(variant.priceOverride ?? product.price);
-      if(!Number.isFinite(price)||price<0) return res.status(409).json({success:false,message:"Invalid catalog price"});
+      if(!Number.isFinite(price)||price<0) throw Object.assign(new Error("Invalid catalog price"),{statusCode:409});
       const stockUpdate=await Product.updateOne({_id:product._id,isActive:true,isApproved:true,variants:{$elemMatch:{sku,stock:{$gte:item.quantity},isActive:{$ne:false}}}},{$inc:{"variants.$.stock":-item.quantity,totalStock:-item.quantity}});
       if(!stockUpdate.modifiedCount) { for(const x of changed) await Product.updateOne({_id:x.productId},{$inc:{"variants.$[v].stock":x.quantity,totalStock:x.quantity}},{arrayFilters:[{"v.sku":x.sku}]}); return res.status(409).json({success:false,message:"Insufficient stock for "+(product.title||product.name)}); }
       changed.push({productId:product._id,sku,quantity:item.quantity});
@@ -111,7 +108,7 @@ exports.createOrder = async (req, res) => {
   } catch(error) {
     for(const x of changed) { try { await Product.updateOne({_id:x.productId},{$inc:{"variants.$[v].stock":x.quantity,totalStock:x.quantity}},{arrayFilters:[{"v.sku":x.sku}]}); } catch(rollbackError) { console.error("Stock rollback failed",rollbackError); } }
     console.error("Create Order Error:",error);
-    return res.status(500).json({success:false,message:"Order creation failed"});
+    return res.status(error.statusCode||500).json({success:false,message:error.statusCode?error.message:"Order creation failed"});
   }
 };
 
@@ -1087,6 +1084,7 @@ exports.createRazorpayOrder = async (req, res) => {
     };
     
     await order.save();
+    await Payment.create({order:order._id,user:req.user._id,provider:"razorpay",providerOrderId:razorpayOrder.id,amount:order.totalAmount,currency:"INR",status:"created"});
     return res.json({
       id: razorpayOrder.id,
       amount:
@@ -1374,6 +1372,7 @@ if (payment.status !== "captured") {
     });
 
     await order.save();
+    await Payment.findOneAndUpdate({providerOrderId:razorpay_order_id,user:req.user._id},{$set:{providerPaymentId:razorpay_payment_id,status:"captured",signatureVerified:true,method:payment.method}},{new:true});
 
     return res.json({
       success: true,
