@@ -1001,7 +1001,7 @@ exports.verifyRazorpayPayment = async (req,res) => {
     if(rpPayment.status!=="captured") {
       const status=rpPayment.status==="authorized"?"authorized":rpPayment.status==="failed"?"failed":"created";
       await Payment.findOneAndUpdate({providerOrderId:razorpay_order_id},{$set:{providerPaymentId:razorpay_payment_id,status,signatureVerified:true,method:rpPayment.method,metadata:{providerStatus:rpPayment.status}}},{upsert:true,new:true,setDefaultsOnInsert:true});
-      if(status==="failed"&&order.paymentStatus!=="PAID"){order.paymentStatus="FAILED";await order.save();}
+      if(!["PAID","REFUNDED","PARTIALLY_REFUNDED"].includes(order.paymentStatus)){order.paymentStatus=status==="authorized"?"AUTHORIZED":status==="failed"?"FAILED":"INITIATED";await order.save();}
       return res.status(202).json({success:false,pending:true,paymentStatus:status,message:status==="authorized"?"Payment is authorized and awaiting capture confirmation":"Payment is not yet captured. Check order status before retrying."});
     }
     if(order.status==="Cancelled")return res.status(409).json({success:false,message:"Payment was captured for a cancelled order; support reconciliation is required"});
