@@ -3,6 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { requireRole, approvedSeller, protect } = require("../src/middlewares/auth.middleware");
 const { requireCsrf } = require("../src/middlewares/csrf.middleware");
+const { adminAuth } = require("../src/middlewares/admin.middleware");
 
 function invoke(middleware, req) {
   let nextCalled = false;
@@ -72,4 +73,25 @@ test("CSRF does not block safe requests or bearer-only API clients", () => {
   const bearer = invoke(requireCsrf, { method: "POST", cookies: {}, headers: { authorization: "Bearer api-token" } });
   assert.equal(safe.nextCalled, true);
   assert.equal(bearer.nextCalled, true);
+});
+
+test("Super Admin API rejects requests without the dedicated admin cookie", async () => {
+  const req = { cookies: {} };
+  let nextCalled = false;
+  const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; } };
+  await adminAuth(req, res, () => { nextCalled = true; });
+  assert.equal(res.statusCode, 401);
+  assert.equal(nextCalled, false);
+});
+
+test("CSRF rejects a valid token sent from an untrusted origin", () => {
+  const req = {
+    method: "POST",
+    originalUrl: "/api/cart",
+    cookies: { token: "session", rk_csrf: "a".repeat(64) },
+    get: (name) => name === "x-csrf-token" ? "a".repeat(64) : name === "origin" ? "https://attacker.example" : undefined,
+  };
+  const { res, nextCalled } = invoke(requireCsrf, req);
+  assert.equal(res.statusCode, 403);
+  assert.equal(nextCalled, false);
 });
