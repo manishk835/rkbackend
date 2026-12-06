@@ -483,6 +483,7 @@ const approveSeller = async (req, res) => {
     user.role = "seller";
     user.sellerStatus = "approved";
     user.sellerApprovedAt = new Date();
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
     return res.json({ success: true, message: "Seller approved successfully" });
   } catch (error) {
@@ -507,6 +508,7 @@ const rejectSeller = async (req, res) => {
     }
     user.sellerStatus = "rejected";
     user.sellerRejectedAt = new Date();
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     if (user.role === "seller") user.role = "user";
     await user.save();
     return res.json({ success: true, message: "Seller rejected" });
@@ -604,6 +606,7 @@ const toggleBlockUser = async (
 
     user.isBlocked =
       !user.isBlocked;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
 
     await user.save();
 
