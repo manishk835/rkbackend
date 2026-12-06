@@ -38,6 +38,7 @@ router.post("/razorpay",async(req,res)=>{
         if(order.status==="Cancelled"){
           order.paymentLogs.push({event:"payment.captured.cancelled_order",payload:{paymentId:paymentEntity.id,webhookEventId:event.id}});
           await order.save();
+          await Payment.findOneAndUpdate({providerOrderId:paymentEntity.order_id},{$set:{order:order._id,user:order.user,provider:"razorpay",providerPaymentId:paymentEntity.id,amount:Number(paymentEntity.amount)/100,currency:"INR",status:"captured",method:paymentEntity.method,metadata:{cancelledOrderCapture:true,manualRefundReviewRequired:true}},$addToSet:{webhookEventIds:event.id}},{upsert:true,new:true,setDefaultsOnInsert:true});
         }else if(order.paymentStatus==="PAID"&&String(order.razorpay?.paymentId)!==String(paymentEntity.id)){
           await Payment.findOneAndUpdate({providerOrderId:paymentEntity.order_id},{$set:{order:order._id,user:order.user,provider:"razorpay",providerPaymentId:paymentEntity.id,amount:Number(paymentEntity.amount)/100,currency:"INR",status:"captured",method:paymentEntity.method,metadata:{duplicatePayment:true,manualRefundReviewRequired:true}},$addToSet:{webhookEventIds:event.id}},{upsert:true,new:true,setDefaultsOnInsert:true});
           order.paymentLogs.push({event:"payment.duplicate_capture_review",payload:{paymentId:paymentEntity.id,webhookEventId:event.id}});
@@ -51,10 +52,10 @@ router.post("/razorpay",async(req,res)=>{
           await Payment.findOneAndUpdate({providerOrderId:paymentEntity.order_id},{$set:{order:order._id,user:order.user,provider:"razorpay",providerPaymentId:paymentEntity.id,amount:Number(paymentEntity.amount)/100,currency:"INR",status:"captured",method:paymentEntity.method},$addToSet:{webhookEventIds:event.id}},{upsert:true,new:true,setDefaultsOnInsert:true});
         }
       }else if(event.event==="payment.authorized"){
-        if(order.paymentStatus!=="PAID"){order.paymentStatus="AUTHORIZED";await order.save();}
+        if(!["PAID","REFUNDED","PARTIALLY_REFUNDED"].includes(order.paymentStatus)){order.paymentStatus="AUTHORIZED";await order.save();}
         await Payment.findOneAndUpdate({providerOrderId:paymentEntity.order_id},{$set:{providerPaymentId:paymentEntity.id,status:"authorized",method:paymentEntity.method},$addToSet:{webhookEventIds:event.id}},{upsert:true,new:true,setDefaultsOnInsert:true});
       }else{
-        if(order.paymentStatus!=="PAID"){order.paymentStatus="FAILED";order.paymentLogs.push({event:event.event,payload:{paymentId:paymentEntity.id,errorCode:paymentEntity.error_code,errorDescription:paymentEntity.error_description,webhookEventId:event.id}});await order.save();}
+        if(!["PAID","REFUNDED","PARTIALLY_REFUNDED"].includes(order.paymentStatus)){order.paymentStatus="FAILED";order.paymentLogs.push({event:event.event,payload:{paymentId:paymentEntity.id,errorCode:paymentEntity.error_code,errorDescription:paymentEntity.error_description,webhookEventId:event.id}});await order.save();}
         await Payment.findOneAndUpdate({providerOrderId:paymentEntity.order_id,status:{$ne:"captured"}},{$set:{providerPaymentId:paymentEntity.id,status:"failed",failureReason:paymentEntity.error_description||"Payment failed"},$addToSet:{webhookEventIds:event.id}},{new:true});
       }
     }else if(event.event==="refund.processed"&&refundEntity?.payment_id){
