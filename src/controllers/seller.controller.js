@@ -516,7 +516,15 @@ exports.updateSellerProduct =
       product.isApproved =
         false;
 
+      product.inStock = product.totalStock > 0;
       await product.save();
+      await Promise.all((product.variants || []).map(async variant => {
+        const attrs = variant.attributes?.toObject?.() || variant.attributes || {};
+        await Promise.all([
+          marketplace.Inventory.findOneAndUpdate({product:product._id,variantSku:variant.sku,seller:sellerId},{$set:{available:variant.stock},$setOnInsert:{reserved:0,lowStockThreshold:product.lowStockThreshold||5}},{upsert:true,new:true,setDefaultsOnInsert:true}),
+          marketplace.ProductVariant.findOneAndUpdate({product:product._id,sku:variant.sku},{$set:{size:attrs.size||"",color:attrs.color||"",attributes:attrs,price:variant.priceOverride,stock:variant.stock,isActive:variant.isActive!==false}},{upsert:true,new:true,setDefaultsOnInsert:true})
+        ]);
+      }));
 
       return res.json({
         message:
@@ -988,4 +996,31 @@ exports.getSellerAnalytics = async (req,res) => {
     const totals=monthlySales.reduce((a,m)=>({gross:a.gross+m.gross,commission:a.commission+m.commission,earnings:a.earnings+m.earnings,units:a.units+m.units}),{gross:0,commission:0,earnings:0,units:0});
     return res.json({success:true,year,monthlySales,totals});
   } catch(error) { console.error("Seller analytics:",error); return res.status(500).json({success:false,message:"Could not load sales report"}); }
+};
+
+
+/* ======================================================
+   SELLER CANCELS OWN UNFULFILLED ORDER ITEMS
+====================================================== */
+exports.cancelSellerOrderItems = async (req,res) => {
+  try {
+    const order=await Order.findOne({_id:req.params.id,"items.seller":req.user._id});
+    if(!order)return res.status(404).json({success:false,message:"Order not found"});
+    const ownItems=order.items.filter(item=>String(item.seller)===String(req.user._id));
+    if(!ownItems.length)return res.status(404).json({success:false,message:"Seller order items not found"});
+    if(ownItems.some(item=>!["Pending","Confirmed"].includes(item.status)))return res.status(409).json({success:false,message:"Only unshipped seller items can be cancelled"});
+    for(const item of ownItems){
+      const product=await Product.findOne({_id:item.productId,seller:req.user._id});
+      const variant=product?.variants?.find(v=>v.sku===item.variantSku);
+      if(product&&variant){variant.stock+=item.quantity;product.totalStock+=item.quantity;product.inStock=product.totalStock>0;await product.save();await marketplace.Inventory.findOneAndUpdate({product:product._id,variantSku:item.variantSku,seller:req.user._id},{$set:{available:variant.stock},$push:{movements:{type:"release",quantity:item.quantity,reason:"Seller cancelled unfulfilled order item",createdBy:req.user._id}}},{upsert:true,new:true});}
+      item.status="Cancelled";
+    }
+    if(order.items.every(item=>item.status==="Cancelled"))order.status="Cancelled";
+    order.statusHistory.push({status:order.status,note:"Seller cancelled own unfulfilled order items",updatedAt:new Date()});
+    order.cancelledAt=new Date();
+    await order.save();
+    await marketplace.OrderItem.updateMany({order:order._id,seller:req.user._id},{$set:{status:"cancelled"}});
+    await SellerNotification.create({user:order.user,title:"Order item cancelled",message:"A seller cancelled an unfulfilled item in your order. If you prepaid, the payment refund will be handled separately.",type:"order",link:"/account/orders",data:{orderId:order._id}});
+    return res.json({success:true,orderId:order._id,cancelledItems:ownItems.length,refundRequiresPaymentWorkflow:order.paymentStatus==="PAID"});
+  } catch(error){console.error("Seller cancellation:",error);return res.status(500).json({success:false,message:"Could not cancel seller order items"});}
 };
