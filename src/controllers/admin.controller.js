@@ -92,6 +92,10 @@ const adminLogin = async (req, res) => {
       });
     }
 
+    if (process.env.NODE_ENV === "production" && process.env.ADMIN_REQUIRE_2FA === "true" && !admin.twoFactorEnabled) {
+      return res.status(403).json({ message: "Super Admin two-factor authentication must be enabled" });
+    }
+
     const isMatch = await admin.comparePassword(password);
 
     if (!isMatch) {
