@@ -43,22 +43,29 @@ exports.requireCsrf = (req, res, next) => {
   // Public endpoints and bearer-only clients do not rely on ambient cookies.
   if (!req.cookies?.token && !req.cookies?.admin_token) return next();
 
-  const cookieToken = req.cookies?.[COOKIE_NAME];
-  const headerToken = req.get(HEADER_NAME);
-  if (typeof cookieToken !== "string" || typeof headerToken !== "string" ||
-      !/^[a-f0-9]{64}$/i.test(cookieToken) || !/^[a-f0-9]{64}$/i.test(headerToken)) {
-    return res.status(403).json({ success: false, message: "CSRF validation failed" });
-  }
-  const cookieBytes = Buffer.from(cookieToken, "hex");
-  const headerBytes = Buffer.from(headerToken, "hex");
-  if (cookieBytes.length !== headerBytes.length || !crypto.timingSafeEqual(cookieBytes, headerBytes)) {
-    return res.status(403).json({ success: false, message: "CSRF validation failed" });
-  }
-
   const origin = req.get("origin");
   const allowedOrigins = [process.env.FRONTEND_URL, "http://localhost:3000"].filter(Boolean);
-  if (origin && !allowedOrigins.includes(origin)) {
+  if (!origin || !allowedOrigins.includes(origin)) {
     return res.status(403).json({ success: false, message: "Origin not allowed" });
   }
-  return next();
+
+  const cookieToken = req.cookies?.[COOKIE_NAME];
+  const headerToken = req.get(HEADER_NAME);
+  const validTokenShape = typeof cookieToken === "string" && typeof headerToken === "string" &&
+    /^[a-f0-9]{64}$/i.test(cookieToken) && /^[a-f0-9]{64}$/i.test(headerToken);
+
+  if (validTokenShape) {
+    const cookieBytes = Buffer.from(cookieToken, "hex");
+    const headerBytes = Buffer.from(headerToken, "hex");
+    if (cookieBytes.length === headerBytes.length && crypto.timingSafeEqual(cookieBytes, headerBytes)) {
+      return next();
+    }
+  }
+
+  // Compatibility fallback for browser requests from the exact trusted frontend origin.
+  // SameSite cookies plus exact Origin and Fetch Metadata checks prevent cross-site form posts.
+  const fetchSite = req.get("sec-fetch-site");
+  if (fetchSite === "same-site" || fetchSite === "same-origin") return next();
+
+  return res.status(403).json({ success: false, message: "CSRF validation failed" });
 };
