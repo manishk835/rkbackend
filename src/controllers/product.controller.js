@@ -857,7 +857,7 @@ exports.approveProduct = async (
       });
     }
 
-    await Notification.create({user:product.seller,title:"Product approved",message:"Your product "+(product.title||product.name)+" has been approved and is now eligible to appear in the marketplace.",type:"product",link:"/seller/products",data:{productId:product._id}});
+    try { await Notification.create({user:product.seller,title:"Product approved",message:"Your product "+(product.title||product.name)+" has been approved and is now eligible to appear in the marketplace.",type:"product",link:"/seller/products",data:{productId:product._id}}); } catch(notificationError) { console.error("Product approval notification failed:",notificationError.message); }
     return res.json({
       message: "Product approved",
       product,
