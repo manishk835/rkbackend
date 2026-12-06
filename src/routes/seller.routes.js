@@ -2,9 +2,12 @@
 const express = require("express");
 const router = express.Router();
 const seller = require("../controllers/seller.controller");
+const upload = require("../middlewares/upload.middleware");
+const { uploadMultipleImages } = require("../controllers/upload.controller");
 const { protect, requireRole, approvedSeller } = require("../middlewares/auth.middleware");
 const sellerAccess = [protect, requireRole("seller"), approvedSeller];
 
+router.post("/upload", ...sellerAccess, upload.array("images", 6), uploadMultipleImages);
 router.get("/profile", ...sellerAccess, seller.getSellerProfile);
 router.patch("/profile", ...sellerAccess, seller.updateSellerProfile);
 router.get("/dashboard", ...sellerAccess, seller.getSellerDashboard);
