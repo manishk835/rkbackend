@@ -19,6 +19,7 @@ const syncInventory = async (product) => {
 };
 const Category = require("../models/Category");
 const slugify = require("slugify");
+const FASHION_SUBCATEGORY_SLUGS = new Set(["men","women","kids","ethnic-wear","western-wear","traditional-indian-wear","casual-wear","formal-wear","sportswear","winter-wear","footwear","sneakers","sandals-slippers","bags-wallets","accessories","watches","jewellery","belts-sunglasses","beauty-accessories"]);
 const normalizeFashionCategory = (category, subCategory) => {
   let root = String(category || "").trim().toLowerCase();
   let child = String(subCategory || "").trim().toLowerCase();
@@ -79,9 +80,9 @@ exports.createProduct = async (req, res) => {
     }
     const [categoryDoc, subCategoryDoc] = await Promise.all([
       Category.findOne({ slug:"fashion", isActive:true }),
-      Category.findOne({ slug:taxonomy.subCategory, isActive:true, parentSlug:"fashion" })
+      Category.findOne({ slug:taxonomy.subCategory, isActive:true })
     ]);
-    if (!categoryDoc || !subCategoryDoc) {
+    if (!categoryDoc || !subCategoryDoc || !FASHION_SUBCATEGORY_SLUGS.has(taxonomy.subCategory)) {
       return res.status(422).json({ success:false, message:"Invalid fashion subcategory" });
     }
 
@@ -195,7 +196,7 @@ exports.updateProduct = async (req, res) => {
       const existingProduct = await Product.findById(id).select("category subCategory");
       if (!existingProduct) return res.status(404).json({ success:false, message:"Product not found" });
       const taxonomy = normalizeFashionCategory(updateData.category ?? existingProduct.category, updateData.subCategory ?? existingProduct.subCategory);
-      if (taxonomy.category !== "fashion" || !taxonomy.subCategory || !(await Category.exists({slug:taxonomy.subCategory,isActive:true,parentSlug:"fashion"}))) {
+      if (taxonomy.category !== "fashion" || !taxonomy.subCategory || (!FASHION_SUBCATEGORY_SLUGS.has(taxonomy.subCategory) || !(await Category.exists({slug:taxonomy.subCategory,isActive:true})))) {
         return res.status(422).json({success:false,message:"Only valid fashion subcategories are allowed"});
       }
       updateData.category = taxonomy.category;
