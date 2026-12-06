@@ -36,7 +36,9 @@ exports.clearCsrfCookie = (res) => {
 
 exports.requireCsrf = (req, res, next) => {
   if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
-  if (req.originalUrl && req.originalUrl.startsWith("/api/webhook")) return next();
+  const requestPath = (req.originalUrl || "").split("?")[0];
+  if (requestPath.startsWith("/api/webhook")) return next();
+  if (["/api/auth/register", "/api/auth/verify-otp", "/api/auth/resend-otp", "/api/auth/login", "/api/auth/seller-login", "/api/auth/forgot-password", "/api/auth/verify-reset-otp", "/api/auth/reset-password", "/api/admin/login"].includes(requestPath)) return next();
 
   // Public endpoints and bearer-only clients do not rely on ambient cookies.
   if (!req.cookies?.token && !req.cookies?.admin_token) return next();
