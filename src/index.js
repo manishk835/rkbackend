@@ -203,6 +203,7 @@ app.use(
         "Content-Type",
         "Authorization",
         "X-CSRF-Token",
+      "Idempotency-Key",
       ],
   })
 );
