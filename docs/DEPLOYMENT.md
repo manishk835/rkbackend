@@ -11,7 +11,7 @@
 ## Local setup
 
 1. Clone the repository and check out `rkfashion-marketplace-backend-20261206`.
-2. Install dependencies with `npm ci`.
+2. Install dependencies with `npm ci --legacy-peer-deps`.
 3. Copy `.env.example` to `.env` and populate secrets locally.
 4. Ensure the MongoDB connection string points to a replica-set deployment. Checkout uses MongoDB transactions; a standalone MongoDB server does not support those transactions.
 5. Seed the fashion category tree with `npm run seed:fashion`.
