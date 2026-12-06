@@ -345,12 +345,12 @@ const userSchema =
           default: 0,
         },
 
-      resetPasswordAllowed:
-        {
-          type: Boolean,
+      resetPasswordAllowed: {
+        type: Boolean,
+        default: false,
+      },
 
-          default: false,
-        },
+      resetPasswordAllowedUntil: Date,
     },
 
     {
