@@ -569,9 +569,10 @@ userSchema.methods.verifyOTP =
         .update(otp)
         .digest("hex");
 
-    const isValid =
-      this.otpCode ===
-      hash;
+    const storedHash = Buffer.from(this.otpCode || "", "hex");
+    const suppliedHash = Buffer.from(hash, "hex");
+    const isValid = storedHash.length === suppliedHash.length &&
+      crypto.timingSafeEqual(storedHash, suppliedHash);
 
     if (!isValid) {
       this.otpAttempts += 1;
