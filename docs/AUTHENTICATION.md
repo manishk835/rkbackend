@@ -61,6 +61,6 @@ const { csrfToken } = await response.json();
 - Serve API and frontend over HTTPS. Secure cookies are enabled automatically in production.
 - Configure exact CORS origin(s), do not use wildcard origins with credentials.
 - Configure a real email provider and verify delivery, bounce handling and rate limits.
-- Require Super Admin 2FA operationally before launch; configure and verify recovery procedures.
+- Enable Super Admin 2FA, verify recovery procedures, then set `ADMIN_REQUIRE_2FA=true` in production to enforce it at login.
 - Provision the initial Super Admin out-of-band. Never add admin role to public registration payloads.
 - Review reverse-proxy trust settings before deployment; the app currently trusts one proxy hop.
