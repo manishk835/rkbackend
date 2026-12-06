@@ -140,7 +140,9 @@ const OrderSchema =
     {
       /* ================= ORDER NUMBER ================= */
 
-      checkoutRequestId: { type:String, trim:true, unique:true, sparse:true, maxlength:100 },\n\n      orderNumber: {
+      checkoutRequestId: { type:String, trim:true, unique:true, sparse:true, maxlength:100 },
+
+      orderNumber: {
         type: String,
 
         unique: true,
@@ -270,6 +272,8 @@ const OrderSchema =
         min: 0,
       },
 
+      coupon: { type:mongoose.Schema.Types.ObjectId, ref:"Coupon" },
+
       couponCode: {
         type: String,
 
@@ -311,6 +315,8 @@ const OrderSchema =
         enum: [
           "PENDING",
           "INITIATED",
+          "AUTHORIZED",
+          "PARTIALLY_REFUNDED",
           "PAID",
           "FAILED",
           "REFUNDED",
