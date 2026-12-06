@@ -8,10 +8,11 @@ const mongoose = require("mongoose");
 
 exports.createWithdrawal = async (req, res) => {
   try {
-    const sellerId = req.seller._id;
+    const sellerId = req.user._id;
     const { amount, method, accountDetails } = req.body;
 
-    if (!amount || amount <= 0) {
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       return res.status(400).json({
         message: "Invalid amount",
       });
@@ -23,6 +24,8 @@ exports.createWithdrawal = async (req, res) => {
       });
     }
 
+    if (!["Bank","UPI"].includes(method) || !accountDetails || (method === "UPI" && !accountDetails.upiId) || (method === "Bank" && (!accountDetails.accountNumber || !accountDetails.ifsc || !accountDetails.accountHolderName))) return res.status(422).json({message:"Valid payout method and account details are required"});
+
     const seller = await User.findById(sellerId);
 
     if (!seller) {
@@ -31,7 +34,9 @@ exports.createWithdrawal = async (req, res) => {
       });
     }
 
-    if (seller.walletBalance < amount) {
+    const pending = await Withdrawal.aggregate([{$match:{seller:sellerId,status:"Pending"}},{$group:{_id:null,total:{$sum:"$amount"}}}]);
+    const reserved = pending[0]?.total || 0;
+    if ((seller.walletBalance || 0) - reserved < numericAmount) {
       return res.status(400).json({
         message: "Insufficient wallet balance",
       });
@@ -39,7 +44,7 @@ exports.createWithdrawal = async (req, res) => {
 
     const withdrawal = await Withdrawal.create({
       seller: sellerId,
-      amount,
+      amount:numericAmount,
       method,
       accountDetails,
       status: "Pending",
@@ -59,7 +64,7 @@ exports.createWithdrawal = async (req, res) => {
 exports.getSellerWithdrawals = async (req, res) => {
   try {
     const withdrawals = await Withdrawal.find({
-      seller: req.seller._id,
+      seller: req.user._id,
     }).sort({ createdAt: -1 });
 
     res.json(withdrawals);

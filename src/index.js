@@ -22,10 +22,8 @@ const rateLimit = require(
   "express-rate-limit"
 );
 
-const cookieParser =
-  require(
-    "cookie-parser"
-  );
+const cookieParser = require("cookie-parser");
+const { requireCsrf } = require("./middlewares/csrf.middleware");
 
 const morgan = require(
   "morgan"
@@ -107,9 +105,8 @@ app.use(
   })
 );
 
-app.use(
-  cookieParser()
-);
+app.use(cookieParser());
+app.use(requireCsrf);
 
 /* ======================================================
    PASSPORT
@@ -205,6 +202,8 @@ app.use(
       [
         "Content-Type",
         "Authorization",
+        "X-CSRF-Token",
+      "Idempotency-Key",
       ],
   })
 );
@@ -475,6 +474,8 @@ app.use(
   "/api/support",
   supportRoutes
 );
+app.use("/api/marketplace", require("./routes/marketplace.routes"));
+
 /* ======================================================
    404 HANDLER
 ====================================================== */

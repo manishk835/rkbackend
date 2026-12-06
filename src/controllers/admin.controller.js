@@ -2,12 +2,14 @@
 
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const { Seller } = require("../models/MarketplaceModels");
 const Order = require("../models/Order");
 const AdminLog = require("../models/AdminLog");
 
 const speakeasy = require("speakeasy");
 const QRCode = require("qrcode");
 const nodemailer = require("nodemailer");
+const { setCsrfCookie, clearCsrfCookie } = require("../middlewares/csrf.middleware");
 
 /* ======================================================
    ENV CHECK
@@ -42,7 +44,7 @@ const generateToken = (admin) => {
     },
     process.env.JWT_SECRET,
     {
-      expiresIn: "1d",
+      expiresIn: "4h",
     }
   );
 };
@@ -56,7 +58,7 @@ const setAdminCookie = (res, token) => {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "strict",
-    maxAge: 24 * 60 * 60 * 1000,
+    maxAge: 4 * 60 * 60 * 1000,
   });
 };
 
@@ -90,6 +92,10 @@ const adminLogin = async (req, res) => {
       });
     }
 
+    if (process.env.NODE_ENV === "production" && process.env.ADMIN_REQUIRE_2FA === "true" && !admin.twoFactorEnabled) {
+      return res.status(403).json({ message: "Super Admin two-factor authentication must be enabled" });
+    }
+
     const isMatch = await admin.comparePassword(password);
 
     if (!isMatch) {
@@ -108,10 +114,11 @@ const adminLogin = async (req, res) => {
         });
       }
 
-      const verified = speakeasy.totp({
+      const verified = speakeasy.totp.verify({
         secret: admin.twoFactorSecret,
         encoding: "base32",
-        token: otp,
+        token: String(otp),
+        window: 1,
       });
 
       if (!verified) {
@@ -131,6 +138,7 @@ const adminLogin = async (req, res) => {
     const token = generateToken(admin);
 
     setAdminCookie(res, token);
+    setCsrfCookie(res);
 
     /* ================= LOGIN ALERT ================= */
 
@@ -207,11 +215,8 @@ const adminLogout = async (req, res) => {
       await user.save();
     }
 
-    res.cookie("admin_token", "", {
-      httpOnly: true,
-      expires: new Date(0),
-      sameSite: "strict",
-    });
+    res.clearCookie("admin_token", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/" });
+    clearCsrfCookie(res);
 
     return res.json({
       success: true,
@@ -292,10 +297,11 @@ const verify2FA = async (req, res) => {
       });
     }
 
-    const verified = speakeasy.totp({
+    const verified = speakeasy.totp.verify({
       secret: user.twoFactorSecret,
       encoding: "base32",
-      token,
+      token: String(token || ""),
+      window: 1,
     });
 
     if (!verified) {
@@ -436,32 +442,27 @@ const getAdminDashboard = async (
    🧑‍💼 PENDING SELLERS
 ====================================================== */
 
-const getPendingSellers = async (
-  req,
-  res
-) => {
+const getPendingSellers = async (req, res) => {
   try {
-    const sellers = await User.find({
-      role: "seller",
-      sellerStatus: "pending",
-    })
-      .select(
-        "name email sellerInfo createdAt"
-      )
-      .sort({
-        createdAt: -1,
-      });
-
-    return res.json(sellers);
+    const applications = await Seller.find({ status: "pending" })
+      .populate("user", "name email phone profileImage")
+      .sort({ createdAt: -1 })
+      .lean();
+    const sellers = applications.filter((item) => item.user).map((item) => ({
+      _id: item.user._id,
+      applicationId: item._id,
+      name: item.user.name,
+      email: item.user.email,
+      phone: item.user.phone,
+      profileImage: item.user.profileImage,
+      sellerStatus: item.status,
+      sellerInfo: { storeName: item.storeName, storeDescription: item.description, gstNumber: item.gstin },
+      createdAt: item.createdAt,
+    }));
+    return res.json({ success: true, sellers });
   } catch (error) {
-    console.error(
-      "Pending Sellers Error:",
-      error
-    );
-
-    return res.status(500).json({
-      message: "Failed to load sellers",
-    });
+    console.error("Pending Sellers Error:", error);
+    return res.status(500).json({ message: "Failed to load seller applications" });
   }
 };
 
@@ -469,44 +470,25 @@ const getPendingSellers = async (
    ✅ APPROVE SELLER
 ====================================================== */
 
-const approveSeller = async (
-  req,
-  res
-) => {
+const approveSeller = async (req, res) => {
   try {
-    const seller = await User.findById(
-      req.params.id
-    );
-
-    if (
-      !seller ||
-      seller.role !== "seller"
-    ) {
-      return res.status(404).json({
-        message: "Seller not found",
-      });
+    const seller = await Seller.findOne({ user: req.params.id }) || await Seller.findById(req.params.id);
+    const userId = seller?.user || req.params.id;
+    const user = await User.findById(userId);
+    if (!user || user.role === "admin" || (!seller && user.sellerStatus !== "pending")) return res.status(404).json({ message: "Seller application not found" });
+    if (seller) {
+      seller.status = "approved";
+      await seller.save();
     }
-
-    seller.sellerStatus = "approved";
-    seller.sellerApprovedAt =
-      new Date();
-
-    await seller.save();
-
-    return res.json({
-      success: true,
-      message:
-        "Seller approved successfully",
-    });
+    user.role = "seller";
+    user.sellerStatus = "approved";
+    user.sellerApprovedAt = new Date();
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
+    await user.save();
+    return res.json({ success: true, message: "Seller approved successfully" });
   } catch (error) {
-    console.error(
-      "Approve Seller Error:",
-      error
-    );
-
-    return res.status(500).json({
-      message: "Approval failed",
-    });
+    console.error("Approve Seller Error:", error);
+    return res.status(500).json({ message: "Approval failed" });
   }
 };
 
@@ -514,43 +496,25 @@ const approveSeller = async (
    ❌ REJECT SELLER
 ====================================================== */
 
-const rejectSeller = async (
-  req,
-  res
-) => {
+const rejectSeller = async (req, res) => {
   try {
-    const seller = await User.findById(
-      req.params.id
-    );
-
-    if (
-      !seller ||
-      seller.role !== "seller"
-    ) {
-      return res.status(404).json({
-        message: "Seller not found",
-      });
+    const seller = await Seller.findOne({ user: req.params.id }) || await Seller.findById(req.params.id);
+    const userId = seller?.user || req.params.id;
+    const user = await User.findById(userId);
+    if (!user || user.role === "admin" || (!seller && user.sellerStatus !== "pending")) return res.status(404).json({ message: "Seller application not found" });
+    if (seller) {
+      seller.status = "rejected";
+      await seller.save();
     }
-
-    seller.sellerStatus = "rejected";
-    seller.sellerRejectedAt =
-      new Date();
-
-    await seller.save();
-
-    return res.json({
-      success: true,
-      message: "Seller rejected",
-    });
+    user.sellerStatus = "rejected";
+    user.sellerRejectedAt = new Date();
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
+    if (user.role === "seller") user.role = "user";
+    await user.save();
+    return res.json({ success: true, message: "Seller rejected" });
   } catch (error) {
-    console.error(
-      "Reject Seller Error:",
-      error
-    );
-
-    return res.status(500).json({
-      message: "Reject failed",
-    });
+    console.error("Reject Seller Error:", error);
+    return res.status(500).json({ message: "Reject failed" });
   }
 };
 
@@ -592,7 +556,7 @@ const getAllUsers = async (
     }
 
     const users = await User.find(query)
-      .select("-password")
+      .select("name email phone role sellerStatus isBlocked isVerified createdAt lastLogin")
       .sort({
         createdAt: -1,
       })
@@ -642,6 +606,7 @@ const toggleBlockUser = async (
 
     user.isBlocked =
       !user.isBlocked;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
 
     await user.save();
 

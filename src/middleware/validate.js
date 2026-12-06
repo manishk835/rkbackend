@@ -1,0 +1,1 @@
+exports.validate=(req,res,next)=>{const errors=req._validationErrors||[];delete req._validationErrors;if(errors.length)return res.status(422).json({success:false,message:"Validation failed",errors});next();};

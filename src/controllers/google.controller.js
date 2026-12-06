@@ -1,8 +1,7 @@
 // src/controllers/google.controller.js
 
-const jwt = require(
-  "jsonwebtoken"
-);
+const jwt = require("jsonwebtoken");
+const { setCsrfCookie } = require("../middlewares/csrf.middleware");
 
 /* ======================================================
    ENV CHECK
@@ -43,6 +42,14 @@ exports.googleCallback =
         );
       }
 
+      if (user.role === "admin") {
+        return res.redirect(`${process.env.FRONTEND_URL}/admin/login?error=google_login_disabled`);
+      }
+
+      if (user.role === "seller" && user.sellerStatus !== "approved") {
+        return res.redirect(`${process.env.FRONTEND_URL}/seller-login?error=seller_not_approved`);
+      }
+
       /* ================= TOKEN ================= */
 
       const token =
@@ -62,8 +69,7 @@ exports.googleCallback =
             .JWT_SECRET,
 
           {
-            expiresIn:
-              "7d",
+            expiresIn: "8h",
           }
         );
 

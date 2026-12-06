@@ -36,7 +36,7 @@ const {
 /* APPLY AS SELLER */
 router.post(
   "/apply",
-  protect,
+  ...customerAccess,
   applyVendor
 );
 

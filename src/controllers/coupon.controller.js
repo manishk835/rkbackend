@@ -283,8 +283,8 @@ exports.validateCoupon =
       const {
         code,
         orderAmount,
-        userId,
       } = req.body;
+      const userId=req.user?._id;
 
       /* ================= VALIDATION ================= */
 
@@ -385,6 +385,8 @@ exports.validateCoupon =
 
               coupon:
                 coupon._id,
+
+              status: { $ne: "Cancelled" },
             }
           );
 

@@ -74,6 +74,11 @@ const OrderItemSchema =
           "/placeholder.png",
       },
 
+      variantName: { type:String, default:"" },
+      size: { type:String, default:"" },
+      color: { type:String, default:"" },
+      status: { type:String, enum:allowedStatuses, default:"Pending", index:true },
+
       /* ================= PRICING ================= */
 
       price: {
@@ -134,6 +139,9 @@ const OrderSchema =
   new mongoose.Schema(
     {
       /* ================= ORDER NUMBER ================= */
+
+      checkoutRequestId: { type:String, trim:true, unique:true, sparse:true, maxlength:100 },
+      paymentInitLockUntil: Date,
 
       orderNumber: {
         type: String,
@@ -265,6 +273,8 @@ const OrderSchema =
         min: 0,
       },
 
+      coupon: { type:mongoose.Schema.Types.ObjectId, ref:"Coupon" },
+
       couponCode: {
         type: String,
 
@@ -306,6 +316,8 @@ const OrderSchema =
         enum: [
           "PENDING",
           "INITIATED",
+          "AUTHORIZED",
+          "PARTIALLY_REFUNDED",
           "PAID",
           "FAILED",
           "REFUNDED",
@@ -357,11 +369,17 @@ const OrderSchema =
         type: Date,
       },
 
+      stockRestoredAt: {
+        type: Date,
+      },
+
       cancelledAt: {
         type: Date,
       },
 
       /* ================= RETURN ================= */
+
+      returnRequestedAt: Date,
 
       isReturnRequested: {
         type: Boolean,

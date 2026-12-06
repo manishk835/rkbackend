@@ -7,6 +7,7 @@ const crypto = require("crypto");
 const nodemailer = require("nodemailer");
 
 const User = require("../models/User");
+const { setCsrfCookie, clearCsrfCookie } = require("../middlewares/csrf.middleware");
 
 /* ======================================================
    ENV CHECK
@@ -61,7 +62,7 @@ const sendOtpEmail =
           </h1>
 
           <p>
-            This OTP is valid for 10 minutes.
+            This OTP is valid for 5 minutes.
           </p>
         </div>
       `,
@@ -79,7 +80,7 @@ const generateToken =
       {
         id: user._id,
 
-        role: user.role,
+        role: user.role === "user" ? "customer" : user.role,
 
         tokenVersion:
           user.tokenVersion,
@@ -88,7 +89,7 @@ const generateToken =
       process.env.JWT_SECRET,
 
       {
-        expiresIn: "7d",
+        expiresIn: "8h",
       }
     );
   };
@@ -106,12 +107,7 @@ const cookieOptions = {
 
   sameSite: "lax",
 
-  maxAge:
-    7 *
-    24 *
-    60 *
-    60 *
-    1000,
+  maxAge: 8 * 60 * 60 * 1000,
 
   path: "/",
 };
@@ -133,15 +129,15 @@ exports.register =
 
       /* ================= VALIDATION ================= */
 
-      if (
-        !name ||
-        !phone ||
-        !password
-      ) {
+      if (!name || !phone || !password) {
         return res.status(400).json({
           message:
             "Name, phone and password required",
         });
+      }
+
+      if (!email || !/^\S+@\S+\.\S+$/.test(String(email).trim())) {
+        return res.status(422).json({ message: "A valid email is required for OTP delivery" });
       }
 
       if (
@@ -155,9 +151,7 @@ exports.register =
         });
       }
 
-      if (
-        password.length < 8
-      ) {
+      if (typeof password !== "string" || password.length < 8) {
         return res.status(400).json({
           message:
             "Password must be at least 8 characters",
@@ -181,10 +175,7 @@ exports.register =
               cleanEmail,
           });
 
-        if (
-          existingEmail &&
-          existingEmail.isVerified
-        ) {
+        if (existingEmail && existingEmail.phone !== phone) {
           return res.status(400).json({
             message:
               "Email already registered",
@@ -254,10 +245,7 @@ exports.register =
 
       } else {
 
-        console.log(
-          "OTP (no email):",
-          otp
-        );
+        return res.status(422).json({ message: "Email is required because SMS verification is not configured" });
       }
 
       return res.json({
@@ -333,11 +321,8 @@ exports.verifyOTP =
         );
 
       if (!isValid) {
-
-        return res.status(400).json({
-          message:
-            "Invalid or expired OTP",
-        });
+        await user.save();
+        return res.status(400).json({ message: "Invalid or expired OTP" });
       }
 
       user.isVerified =
@@ -441,10 +426,7 @@ exports.resendOtp =
 
       } else {
 
-        console.log(
-          "RESEND OTP:",
-          otp
-        );
+        return res.status(422).json({ message: "Email is required because SMS verification is not configured" });
       }
 
       return res.json({
@@ -517,6 +499,15 @@ exports.login =
           message:
             "Invalid credentials",
         });
+      }
+
+      // Role is loaded from MongoDB; request-supplied role is ignored.
+      if (req.path === "/seller-login") {
+        if (user.role !== "seller" || user.sellerStatus !== "approved") {
+          return res.status(403).json({ message: "Approved seller account required" });
+        }
+      } else if (user.role === "admin" || user.role === "seller") {
+        return res.status(403).json({ message: "Use the correct account portal" });
       }
 
       /* ================= GOOGLE LOGIN CHECK ================= */
@@ -593,20 +584,13 @@ exports.login =
           user
         );
 
-      res.cookie(
-        "token",
-        token,
-        cookieOptions
-      );
+      res.cookie("token", token, cookieOptions);
+      setCsrfCookie(res);
 
       return res.json({
         success: true,
 
-        message:
-          "Login successful",
-
-        token,
-
+        message: "Login successful",
         user: {
           _id:
             user._id,
@@ -620,8 +604,7 @@ exports.login =
           email:
             user.email,
 
-          role:
-            user.role,
+          role: user.role === "user" ? "customer" : user.role,
 
           sellerStatus:
             user.sellerStatus,
@@ -680,8 +663,7 @@ exports.getMe =
         email:
           user.email,
 
-        role:
-          user.role,
+        role: user.role === "user" ? "customer" : user.role,
 
         sellerStatus:
           user.sellerStatus,
@@ -788,24 +770,11 @@ exports.updateProfile =
    LOGOUT
 ====================================================== */
 
-exports.logout =
-  (req, res) => {
+exports.logout = async (req, res) => {
+    await User.updateOne({ _id: req.user._id }, { $inc: { tokenVersion: 1 } });
 
-    res.cookie(
-      "token",
-      "",
-      {
-        httpOnly: true,
-
-        expires:
-          new Date(0),
-
-        sameSite:
-          "lax",
-
-        path: "/",
-      }
-    );
+    res.clearCookie("token", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/" });
+    clearCsrfCookie(res);
 
     return res.json({
       success: true,
@@ -849,12 +818,7 @@ exports.forgotPassword =
         });
       }
 
-      const otp =
-        Math.floor(
-          100000 +
-            Math.random() *
-              900000
-        ).toString();
+      const otp = crypto.randomInt(100000, 1000000).toString();
 
       const hash =
         crypto
@@ -875,9 +839,8 @@ exports.forgotPassword =
 
       user.resetOtpAttempts = 0;
 
-      user.resetPasswordAllowed =
-        false;
-
+      user.resetPasswordAllowed = false;
+      user.resetPasswordAllowedUntil = undefined;
       await user.save();
 
       if (user.email) {
@@ -889,10 +852,7 @@ exports.forgotPassword =
 
       } else {
 
-        console.log(
-          "RESET OTP:",
-          otp
-        );
+        return res.json({ success: true, message: "If account exists, reset instructions were sent" });
       }
 
       return res.json({
@@ -970,10 +930,11 @@ exports.verifyResetOtp =
           .update(otp)
           .digest("hex");
 
-      if (
-        user.resetOtpCode !==
-        hash
-      ) {
+      if (user.resetOtpAttempts >= 5) return res.status(429).json({ message: "Too many OTP attempts" });
+      const savedHash = Buffer.from(user.resetOtpCode || "", "hex");
+      const candidateHash = Buffer.from(hash, "hex");
+      const validOtp = savedHash.length === candidateHash.length && crypto.timingSafeEqual(savedHash, candidateHash);
+      if (!validOtp) {
 
         user.resetOtpAttempts += 1;
 
@@ -985,8 +946,8 @@ exports.verifyResetOtp =
         });
       }
 
-      user.resetPasswordAllowed =
-        true;
+      user.resetPasswordAllowed = true;
+      user.resetPasswordAllowedUntil = new Date(Date.now() + 10 * 60 * 1000);
 
       user.resetOtpCode =
         undefined;
@@ -1044,18 +1005,14 @@ exports.resetPassword =
         });
       }
 
-      if (
-        !user.resetPasswordAllowed
-      ) {
+      if (!user.resetPasswordAllowed || !user.resetPasswordAllowedUntil || user.resetPasswordAllowedUntil <= new Date()) {
         return res.status(403).json({
           message:
             "OTP verification required",
         });
       }
 
-      if (
-        password.length < 8
-      ) {
+      if (typeof password !== "string" || password.length < 8) {
         return res.status(400).json({
           message:
             "Password must be at least 8 characters",
@@ -1068,9 +1025,8 @@ exports.resetPassword =
       user.isVerified =
         true;
 
-      user.resetPasswordAllowed =
-        false;
-
+      user.resetPasswordAllowed = false;
+      user.resetPasswordAllowedUntil = undefined;
       user.resetOtpAttempts = 0;
 
       user.tokenVersion += 1;
@@ -1137,10 +1093,7 @@ exports.changePassword =
         });
       }
 
-      if (
-        newPassword.length <
-        8
-      ) {
+      if (typeof newPassword !== "string" || newPassword.length < 8) {
         return res.status(400).json({
           message:
             "Password must be at least 8 characters",
@@ -1150,15 +1103,17 @@ exports.changePassword =
       user.password =
         newPassword;
 
-      user.tokenVersion += 1;
+      user.tokenVersion = (user.tokenVersion || 0) + 1;
 
       await user.save();
+      res.clearCookie("token", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/" });
+      clearCsrfCookie(res);
 
       return res.json({
         success: true,
 
         message:
-          "Password updated successfully",
+          "Password updated successfully. Please sign in again.",
       });
 
     } catch (err) {

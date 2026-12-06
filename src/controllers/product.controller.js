@@ -1,8 +1,32 @@
 // src/controllers/product.controller.js
 
 const Product = require("../models/Product");
+const Notification = require("../models/Notification");
+const { Inventory, ProductVariant } = require("../models/MarketplaceModels");
+const syncInventory = async (product) => {
+  const variants=product.variants||[];
+  await Promise.all(variants.map(async v => {
+    const attrs=v.attributes?.toObject?.()||v.attributes||{};
+    await Promise.all([
+      Inventory.findOneAndUpdate({product:product._id,variantSku:v.sku},{$set:{seller:product.seller,available:v.stock},$setOnInsert:{reserved:0,lowStockThreshold:product.lowStockThreshold||5}},{upsert:true,new:true,setDefaultsOnInsert:true}),
+      ProductVariant.findOneAndUpdate({product:product._id,sku:v.sku},{$set:{size:attrs.size||"",color:attrs.color||"",attributes:attrs,price:v.priceOverride,stock:v.stock,isActive:v.isActive!==false}},{upsert:true,new:true,setDefaultsOnInsert:true})
+    ]);
+  }));
+  const skus=variants.map(v=>v.sku);
+  await Promise.all([
+    Inventory.deleteMany({product:product._id,variantSku:{$nin:skus}}),
+    ProductVariant.deleteMany({product:product._id,sku:{$nin:skus}})
+  ]);
+};
 const Category = require("../models/Category");
 const slugify = require("slugify");
+const FASHION_SUBCATEGORY_SLUGS = new Set(["men","women","kids","ethnic-wear","western-wear","traditional-indian-wear","casual-wear","formal-wear","sportswear","winter-wear","footwear","sneakers","sandals-slippers","bags-wallets","accessories","watches","jewellery","belts-sunglasses","beauty-accessories"]);
+const normalizeFashionCategory = (category, subCategory) => {
+  let root = String(category || "").trim().toLowerCase();
+  let child = String(subCategory || "").trim().toLowerCase();
+  if (root !== "fashion" && !child) { child = root; root = "fashion"; }
+  return { category: root, subCategory: child };
+};
 
 /* ======================================================
    CREATE PRODUCT
@@ -23,6 +47,8 @@ exports.createProduct = async (req, res) => {
       images = [],
       thumbnail,
       brand,
+      originalPrice,
+      discountPercent,
     } = req.body;
 
     /* ================= NORMALIZE ================= */
@@ -31,34 +57,36 @@ exports.createProduct = async (req, res) => {
 
     /* ================= VALIDATION ================= */
 
-    if (!productTitle || !price || !category) {
+    if (!productTitle || !Number.isFinite(Number(price)) || Number(price) <= 0 || !category || typeof description !== "string" || description.trim().length < 10) {
       return res.status(400).json({
         message: "Title, price, category required",
       });
     }
 
-    if (!variants.length) {
+    if (!Array.isArray(variants) || !variants.length || variants.length > 100) {
       return res.status(400).json({
         message: "At least one variant required",
       });
     }
 
-    if (!images.length) {
+    if (!Array.isArray(images) || !images.length || images.length > 6 || images.some(image => !image?.url || !image?.public_id || !String(image.url).startsWith("https://res.cloudinary.com/"))) {
       return res.status(400).json({
         message: "Images required",
       });
     }
 
-    /* ================= CATEGORY ================= */
+    /* ================= FASHION TAXONOMY ================= */
 
-    const categoryDoc = await Category.findOne({
-      slug: category.toLowerCase(),
-    });
-
-    if (!categoryDoc) {
-      return res.status(400).json({
-        message: "Invalid category",
-      });
+    const taxonomy = normalizeFashionCategory(category, subCategory);
+    if (taxonomy.category !== "fashion" || !taxonomy.subCategory) {
+      return res.status(422).json({ success:false, message:"Products must belong to the fashion category and a valid fashion subcategory" });
+    }
+    const [categoryDoc, subCategoryDoc] = await Promise.all([
+      Category.findOne({ slug:"fashion", isActive:true }),
+      Category.findOne({ slug:taxonomy.subCategory, isActive:true })
+    ]);
+    if (!categoryDoc || !subCategoryDoc || !FASHION_SUBCATEGORY_SLUGS.has(taxonomy.subCategory)) {
+      return res.status(422).json({ success:false, message:"Invalid fashion subcategory" });
     }
 
     /* ================= SKU VALIDATION ================= */
@@ -91,10 +119,10 @@ exports.createProduct = async (req, res) => {
 
     /* ================= STOCK ================= */
 
-    const totalStock = variants.reduce(
-      (acc, v) => acc + (Number(v.stock) || 0),
-      0
-    );
+    if (variants.some(v => !v?.sku || !Number.isFinite(Number(v.stock)) || Number(v.stock) < 0 || (v.priceOverride !== undefined && Number(v.priceOverride) < 0))) return res.status(422).json({success:false,message:"Each variant needs a SKU and valid non-negative stock and price"});
+    if (originalPrice !== undefined && Number(originalPrice) < Number(price)) return res.status(422).json({success:false,message:"Original price cannot be lower than selling price"});
+    if (discountPercent !== undefined && (!Number.isFinite(Number(discountPercent)) || Number(discountPercent) < 0 || Number(discountPercent) > 100)) return res.status(422).json({success:false,message:"Discount must be between 0 and 100"});
+    const totalStock = variants.reduce((acc, v) => acc + Number(v.stock), 0);
 
     /* ================= SLUG ================= */
 
@@ -119,10 +147,15 @@ exports.createProduct = async (req, res) => {
 
       price: Number(price),
 
-      category: category.toLowerCase(),
-      subCategory: subCategory?.toLowerCase(),
+      category: taxonomy.category,
+      subCategory: taxonomy.subCategory,
 
       brand,
+      originalPrice: originalPrice === undefined ? undefined : Number(originalPrice),
+      discountPercent: Number(originalPrice) > Number(price) ? Math.round(((Number(originalPrice) - Number(price)) / Number(originalPrice)) * 100) : 0,
+      isApproved: false,
+      isActive: false,
+      status: "pending",
 
       attributes,
       variants,
@@ -138,6 +171,8 @@ exports.createProduct = async (req, res) => {
 
       seller: req.user._id,
     });
+
+    await syncInventory(product);
 
     return res.status(201).json({
       message: "Product created",
@@ -160,11 +195,25 @@ exports.createProduct = async (req, res) => {
 exports.updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
-    const { variants = [] } = req.body;
+    const variants = req.body.variants;
+    const allowedFields = ["title","name","price","category","subCategory","description","shortDescription","variants","attributes","images","thumbnail","brand","tags","searchKeywords","originalPrice","discountPercent","material","fit","pattern","careInstructions"];
+    if (req.user?.role === "admin") allowedFields.push("isActive","isFeatured","isNewArrival","isBestSeller");
+    const updateData = {};
+    for (const key of allowedFields) if (req.body[key] !== undefined) updateData[key] = req.body[key];
+    if (updateData.category !== undefined || updateData.subCategory !== undefined) {
+      const existingProduct = await Product.findById(id).select("category subCategory");
+      if (!existingProduct) return res.status(404).json({ success:false, message:"Product not found" });
+      const taxonomy = normalizeFashionCategory(updateData.category ?? existingProduct.category, updateData.subCategory ?? existingProduct.subCategory);
+      if (taxonomy.category !== "fashion" || !taxonomy.subCategory || (!FASHION_SUBCATEGORY_SLUGS.has(taxonomy.subCategory) || !(await Category.exists({slug:taxonomy.subCategory,isActive:true})))) {
+        return res.status(422).json({success:false,message:"Only valid fashion subcategories are allowed"});
+      }
+      updateData.category = taxonomy.category;
+      updateData.subCategory = taxonomy.subCategory;
+    }
 
     /* ================= SKU VALIDATION ================= */
 
-    if (variants.length) {
+    if (Array.isArray(variants) && variants.length) {
 
       const skus = variants
         .map((v) => v.sku)
@@ -196,26 +245,20 @@ exports.updateProduct = async (req, res) => {
 
     /* ================= STOCK ================= */
 
-    const totalStock = variants.reduce(
-      (acc, v) => acc + (Number(v.stock) || 0),
-      0
-    );
+    const totalStock = Array.isArray(variants) ? variants.reduce((acc,v)=>acc+(Number(v.stock)||0),0) : undefined;
 
     /* ================= UPDATE ================= */
 
+    const ownershipFilter = req.user?.role === "admin" ? { _id:id } : { _id:id, seller:req.user._id };
     const product = await Product.findOneAndUpdate(
+      ownershipFilter,
       {
-        _id: id,
-        seller: req.user._id,
-      },
-      {
-        ...req.body,
-
-        category: req.body.category?.toLowerCase(),
-        subCategory:
-          req.body.subCategory?.toLowerCase(),
-
-        totalStock,
+        $set: {
+          ...updateData,
+          ...(updateData.category ? { category: updateData.category.toLowerCase() } : {}),
+          ...(updateData.subCategory ? { subCategory: updateData.subCategory.toLowerCase() } : {}),
+          ...(totalStock !== undefined ? { totalStock } : {}),
+        },
       },
       {
         new: true,
@@ -228,6 +271,8 @@ exports.updateProduct = async (req, res) => {
         message: "Product not found or unauthorized",
       });
     }
+
+    await syncInventory(product);
 
     return res.json({
       message: "Product updated",
@@ -410,9 +455,7 @@ exports.getProductById = async (
   try {
 
     const product =
-      await Product.findById(
-        req.params.id
-      ).lean();
+      await Product.findOne({ _id:req.params.id, isActive:true, isApproved:true, isDeleted:false }).lean();
 
     if (!product) {
       return res.status(404).json({
@@ -436,268 +479,82 @@ exports.getProductById = async (
    GET PRODUCTS BY CATEGORY
 ====================================================== */
 
-exports.getProductsByCategory =
-  async (req, res) => {
-    try {
-
-      const { category } = req.params;
-
-      const {
-        type,
-        sort,
-        brand,
-        minPrice,
-        maxPrice,
-        rating,
-      } = req.query;
-
-      /* ================= FILTER ================= */
-
-      const filter = {
-        category: category.toLowerCase(),
-
-        isActive: true,
-        isApproved: true,
-        isDeleted: false,
-      };
-
-      if (type) {
-        filter.subCategory = {
-          $in: type.split(","),
-        };
-      }
-
-      if (brand) {
-        filter.brand = {
-          $in: brand.split(","),
-        };
-      }
-
-      if (req.query.attributes) {
-
-        const attrs = JSON.parse(
-          req.query.attributes
-        );
-
-        Object.keys(attrs).forEach(
-          (key) => {
-            filter[
-              `variants.attributes.${key}`
-            ] = {
-              $in: attrs[key],
-            };
-          }
-        );
-      }
-
-      if (minPrice || maxPrice) {
-
-        filter.price = {};
-
-        if (minPrice) {
-          filter.price.$gte =
-            Number(minPrice);
-        }
-
-        if (maxPrice) {
-          filter.price.$lte =
-            Number(maxPrice);
-        }
-      }
-
-      if (rating) {
-        filter.rating = {
-          $gte: Number(rating),
-        };
-      }
-
-      /* ================= SORT ================= */
-
-      let sortQuery = {
-        createdAt: -1,
-      };
-
-      if (sort === "az") {
-        sortQuery = {
-          title: 1,
-          name: 1,
-        };
-      }
-
-      if (sort === "price-low") {
-        sortQuery = { price: 1 };
-      }
-
-      if (sort === "price-high") {
-        sortQuery = { price: -1 };
-      }
-
-      if (sort === "rating") {
-        sortQuery = { rating: -1 };
-      }
-
-      /* ================= PRODUCTS ================= */
-
-      const products =
-        await Product.find(filter)
-          .select(
-            "-variants.sku -__v"
-          )
-          .sort(sortQuery);
-
-      /* ================= FILTER DATA ================= */
-
-      const baseMatch = {
-        category:
-          category.toLowerCase(),
-
-        isActive: true,
-        isApproved: true,
-        isDeleted: false,
-      };
-
-      const brands =
-        await Product.aggregate([
-          { $match: baseMatch },
-
-          {
-            $group: {
-              _id: "$brand",
-              count: {
-                $sum: 1,
-              },
-            },
-          },
-
-          {
-            $sort: { _id: 1 },
-          },
-        ]);
-
-      const subCategories =
-        await Product.aggregate([
-          { $match: baseMatch },
-
-          {
-            $group: {
-              _id: "$subCategory",
-              count: {
-                $sum: 1,
-              },
-            },
-          },
-
-          {
-            $sort: { _id: 1 },
-          },
-        ]);
-
-      const priceAgg =
-        await Product.aggregate([
-          { $match: baseMatch },
-
-          {
-            $group: {
-              _id: null,
-
-              minPrice: {
-                $min: "$price",
-              },
-
-              maxPrice: {
-                $max: "$price",
-              },
-            },
-          },
-        ]);
-
-      return res.json({
-        products,
-
-        filters: {
-          brands,
-          subCategories,
-
-          ratings: [
-            5,
-            4,
-            3,
-            2,
-            1,
-          ],
-
-          priceRange:
-            priceAgg[0] || {
-              minPrice: 0,
-              maxPrice: 0,
-            },
-        },
-      });
-
-    } catch (error) {
-
-      console.error(
-        "Get Products By Category Error:",
-        error
-      );
-
-      return res.status(500).json({
-        products: [],
-        filters: {},
-      });
+exports.getProductsByCategory = async (req,res) => {
+  try {
+    const category=String(req.params.category||"").toLowerCase();
+    const page=Math.max(1,parseInt(req.query.page,10)||1);
+    const limit=Math.max(1,Math.min(60,parseInt(req.query.limit,10)||24));
+    const filter={category,isActive:true,isApproved:true,isDeleted:false};
+    if(req.query.type) filter.subCategory={$in:String(req.query.type).split(",").slice(0,20)};
+    if(req.query.brand) filter.brand={$in:String(req.query.brand).split(",").slice(0,30)};
+    if(req.query.available==="true") filter.totalStock={$gt:0};
+    if(req.query.minPrice!==undefined||req.query.maxPrice!==undefined){
+      filter.price={};
+      const min=Number(req.query.minPrice),max=Number(req.query.maxPrice);
+      if(req.query.minPrice!==undefined&&Number.isFinite(min)&&min>=0)filter.price.$gte=min;
+      if(req.query.maxPrice!==undefined&&Number.isFinite(max)&&max>=0)filter.price.$lte=max;
     }
-  };
+    if(req.query.rating!==undefined){const rating=Number(req.query.rating);if(Number.isFinite(rating)&&rating>=1&&rating<=5)filter.rating={$gte:rating};}
+    if(req.query.attributes){
+      let attrs;try{attrs=JSON.parse(req.query.attributes)}catch{return res.status(400).json({success:false,message:"Invalid attributes filter"});}
+      for(const key of ["size","color"]){if(attrs[key]){const values=Array.isArray(attrs[key])?attrs[key]:[attrs[key]];filter["variants.attributes."+key]={$in:values.slice(0,20).map(String)};}}
+    }
+    const sortMap={"price-low":{price:1},"price-high":{price:-1},"rating":{rating:-1},"popularity":{purchases:-1,views:-1},"newest":{createdAt:-1},"az":{title:1,name:1}};
+    const sortQuery=sortMap[req.query.sort]||{createdAt:-1};
+    const skip=(page-1)*limit;
+    const [products,total,brands,subCategories,priceAgg]=await Promise.all([
+      Product.find(filter).select("-__v").sort(sortQuery).skip(skip).limit(limit).lean(),
+      Product.countDocuments(filter),
+      Product.aggregate([{$match:{category,isActive:true,isApproved:true,isDeleted:false}},{$group:{_id:"$brand",count:{$sum:1}}},{$sort:{_id:1}}]),
+      Product.aggregate([{$match:{category,isActive:true,isApproved:true,isDeleted:false}},{$group:{_id:"$subCategory",count:{$sum:1}}},{$sort:{_id:1}}]),
+      Product.aggregate([{$match:{category,isActive:true,isApproved:true,isDeleted:false}},{$group:{_id:null,minPrice:{$min:"$price"},maxPrice:{$max:"$price"}}}])
+    ]);
+    const sizes=new Set(),colors=new Set();
+    products.forEach(p=>(p.variants||[]).forEach(v=>{const a=v.attributes||{};if(a.size)sizes.add(String(a.size));if(a.color)colors.add(String(a.color));}));
+    return res.json({success:true,products,total,pagination:{page,limit,totalPages:Math.ceil(total/limit)},filters:{brands,subCategories,sizes:[...sizes].map(_id=>({_id})),colors:[...colors].map(_id=>({_id})),ratings:[5,4,3,2,1],priceRange:priceAgg[0]||{minPrice:0,maxPrice:0}}});
+  } catch(error) {
+    console.error("Get Products By Category Error:",error);
+    return res.status(500).json({success:false,message:"Unable to load category products",products:[],filters:{}});
+  }
+};
 
 /* ======================================================
    SEARCH PRODUCTS
 ====================================================== */
 
-exports.searchProducts = async (
-  req,
-  res
-) => {
+exports.searchProducts = async (req,res) => {
   try {
-
-    const q = (
-      req.query.q || ""
-    ).trim();
-
-    if (!q) {
-      return res.json([]);
+    const q=String(req.query.q||"").trim();
+    if(!q)return res.json({success:true,products:[],total:0,pagination:{page:1,limit:24,totalPages:0}});
+    if(q.length>80)return res.status(422).json({success:false,message:"Search query is too long"});
+    const specials=new Set([".","*","+","?","^","$","{","}","(",")","|","[","]",String.fromCharCode(92)]);
+    const slash=String.fromCharCode(92);
+    const safeQuery=q.split("").map(ch=>specials.has(ch)?slash+ch:ch).join("");
+    const regex=new RegExp(safeQuery,"i");
+    const page=Math.max(1,parseInt(req.query.page,10)||1);
+    const limit=Math.max(1,Math.min(60,parseInt(req.query.limit,10)||24));
+    const filter={isActive:true,isApproved:true,isDeleted:false,$or:[{title:regex},{name:regex},{category:regex},{subCategory:regex},{brand:regex}]};
+    if(req.query.category)filter.category=String(req.query.category).toLowerCase();
+    if(req.query.brand)filter.brand={$in:String(req.query.brand).split(",").slice(0,20)};
+    if(req.query.available==="true")filter.totalStock={$gt:0};
+    if(req.query.rating!==undefined){const rating=Number(req.query.rating);if(Number.isFinite(rating)&&rating>=1&&rating<=5)filter.rating={$gte:rating};}
+    if(req.query.minPrice!==undefined||req.query.maxPrice!==undefined){
+      filter.price={};
+      const min=Number(req.query.minPrice),max=Number(req.query.maxPrice);
+      if(req.query.minPrice!==undefined&&Number.isFinite(min)&&min>=0)filter.price.$gte=min;
+      if(req.query.maxPrice!==undefined&&Number.isFinite(max)&&max>=0)filter.price.$lte=max;
     }
-
-    const regex = new RegExp(q, "i");
-
-    const products =
-      await Product.find({
-        isActive: true,
-        isApproved: true,
-        isDeleted: false,
-
-        $or: [
-          { title: regex },
-          { name: regex },
-          { category: regex },
-          { subCategory: regex },
-          { brand: regex },
-        ],
-      })
-        .select(
-          "title name slug price thumbnail rating images"
-        )
-        .limit(20)
-        .lean();
-
-    return res.json(products);
-
-  } catch (error) {
-
-    console.error(
-      "Search Products Error:",
-      error
-    );
-
-    return res.status(500).json([]);
+    const sortMap={"newest":{createdAt:-1},"price-low":{price:1},"price-high":{price:-1},"rating":{rating:-1},"popularity":{purchases:-1,views:-1}};
+    const sort=sortMap[req.query.sort]||sortMap.newest;
+    const skip=(page-1)*limit;
+    const [products,total]=await Promise.all([
+      Product.find(filter).select("title name slug price originalPrice discountPercent thumbnail rating totalReviews images totalStock brand category subCategory").sort(sort).skip(skip).limit(limit).lean(),
+      Product.countDocuments(filter)
+    ]);
+    return res.json({success:true,products,total,pagination:{page,limit,totalPages:Math.ceil(total/limit)}});
+  } catch(error) {
+    console.error("Search Products Error:",error);
+    return res.status(500).json({success:false,message:"Search failed",products:[],total:0,pagination:{page:1,limit:24,totalPages:0}});
   }
 };
 
@@ -723,8 +580,8 @@ exports.getAllProducts = async (
       category,
     } = req.query;
 
-    page = Number(page) || 1;
-    limit = Number(limit) || 12;
+    page = Math.max(1, Number(page) || 1);
+    limit = Math.max(1, Math.min(60, Number(limit) || 12));
 
     const skip =
       (page - 1) * limit;
@@ -765,6 +622,8 @@ exports.getAllProducts = async (
         query.isBestSeller = true;
       }
     }
+
+    if (req.query.available === "true") query.totalStock = { $gt: 0 };
 
     if (brand) {
       query.brand = {
@@ -984,6 +843,8 @@ exports.approveProduct = async (
         req.params.id,
         {
           isApproved: true,
+          isActive: true,
+          status: "approved",
           approvedBy: req.user._id,
           approvedAt: new Date(),
         },
@@ -996,6 +857,7 @@ exports.approveProduct = async (
       });
     }
 
+    try { await Notification.create({user:product.seller,title:"Product approved",message:"Your product "+(product.title||product.name)+" has been approved and is now eligible to appear in the marketplace.",type:"product",link:"/seller/products",data:{productId:product._id}}); } catch(notificationError) { console.error("Product approval notification failed:",notificationError.message); }
     return res.json({
       message: "Product approved",
       product,
@@ -1101,70 +963,24 @@ exports.getAllProductsAdmin =
    DELETE PRODUCT
 ====================================================== */
 
-exports.deleteProduct = async (
-  req,
-  res
-) => {
+exports.deleteProduct = async (req,res) => {
   try {
-
-    const product =
-      await Product.findByIdAndUpdate(
-        req.params.id,
-        {
-          isDeleted: true,
-          isActive: false,
-        },
-        { new: true }
-      );
-
-    if (!product) {
-      return res.status(404).json({
-        message: "Product not found",
-      });
-    }
-
-    return res.json({
-      message: "Product deleted",
-    });
-
-  } catch (err) {
-
-    return res.status(500).json({
-      message: "Delete failed",
-    });
-  }
+    const filter={_id:req.params.id};
+    if(req.user?.role!=="admin") filter.seller=req.user._id;
+    const product=await Product.findOneAndUpdate(filter,{isDeleted:true,isActive:false},{new:true});
+    if(!product)return res.status(404).json({success:false,message:"Product not found or unauthorized"});
+    return res.json({success:true,message:"Product deactivated"});
+  } catch(error) { console.error("Delete product error",error); return res.status(500).json({success:false,message:"Delete failed"}); }
 };
 
-/* ======================================================
-   TOGGLE PRODUCT ACTIVE
-====================================================== */
-
-exports.toggleProductActive =
-  async (req, res) => {
-    try {
-
-      const product =
-        await Product.findById(
-          req.params.id
-        );
-
-      if (!product) {
-        return res.status(404).json({
-          message: "Not found",
-        });
-      }
-
-      product.isActive =
-        !product.isActive;
-
-      await product.save();
-
-      return res.json(product);
-
-    } catch (err) {
-
-      return res.status(500).json({
-        message: "Update failed",
-      });
-    }
-  };
+exports.toggleProductActive = async (req,res) => {
+  try {
+    const filter={_id:req.params.id};
+    if(req.user?.role!=="admin") filter.seller=req.user._id;
+    const product=await Product.findOne(filter);
+    if(!product)return res.status(404).json({success:false,message:"Product not found or unauthorized"});
+    product.isActive=!product.isActive;
+    await product.save();
+    return res.json({success:true,product});
+  } catch(error) { console.error("Toggle product error",error); return res.status(500).json({success:false,message:"Update failed"}); }
+};

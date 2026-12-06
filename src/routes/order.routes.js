@@ -15,15 +15,15 @@ const {
   cancelOrder,
   requestReturn,
   downloadInvoice,
+  getPaymentConfig,
   createRazorpayOrder,
   verifyRazorpayPayment,
   refundPayment,
   getPaymentAnalytics,
 } = require("../controllers/order.controller");
 
-const {
-  protect,
-} = require("../middlewares/auth.middleware");
+const { protect, requireRole } = require("../middlewares/auth.middleware");
+const customerAccess = [protect, requireRole("user", "customer")];
 
 const {
   adminAuth,
@@ -36,42 +36,42 @@ const {
 /* CREATE ORDER */
 router.post(
   "/",
-  protect,
+  ...customerAccess,
   createOrder
 );
 
 /* MY ORDERS */
 router.get(
   "/my",
-  protect,
+  ...customerAccess,
   getUserOrders
 );
 
 /* SINGLE ORDER */
 router.get(
   "/:id",
-  protect,
+  ...customerAccess,
   getOrderById
 );
 
 /* CANCEL ORDER */
 router.put(
   "/:id/cancel",
-  protect,
+  ...customerAccess,
   cancelOrder
 );
 
 /* RETURN ORDER */
 router.put(
   "/:id/return",
-  protect,
+  ...customerAccess,
   requestReturn
 );
 
 /* DOWNLOAD INVOICE */
 router.get(
   "/:id/invoice",
-  protect,
+  ...customerAccess,
   downloadInvoice
 );
 
@@ -79,17 +79,19 @@ router.get(
    RAZORPAY
 ====================================================== */
 
+router.get("/razorpay/config",...customerAccess,getPaymentConfig);
+
 /* CREATE PAYMENT ORDER */
 router.post(
   "/razorpay/create",
-  protect,
+  ...customerAccess,
   createRazorpayOrder
 );
 
 /* VERIFY PAYMENT */
 router.post(
   "/razorpay/verify",
-  protect,
+  ...customerAccess,
   verifyRazorpayPayment
 );
 

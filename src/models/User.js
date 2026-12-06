@@ -179,17 +179,8 @@ const userSchema =
 
       businessType: {
         type: String,
-
-        enum: [
-          "fashion",
-          "medical",
-          "grocery",
-          "electronics",
-          "general",
-        ],
-
-        default: null,
-
+        enum: ["fashion"],
+        default: "fashion",
         index: true,
       },
 
@@ -203,6 +194,7 @@ const userSchema =
           "pending",
           "approved",
           "rejected",
+          "suspended",
         ],
 
         default: "none",
@@ -353,12 +345,12 @@ const userSchema =
           default: 0,
         },
 
-      resetPasswordAllowed:
-        {
-          type: Boolean,
+      resetPasswordAllowed: {
+        type: Boolean,
+        default: false,
+      },
 
-          default: false,
-        },
+      resetPasswordAllowedUntil: Date,
     },
 
     {
@@ -529,12 +521,7 @@ userSchema.methods.generateOTP =
       );
     }
 
-    const otp =
-      Math.floor(
-        100000 +
-          Math.random() *
-            900000
-      ).toString();
+    const otp = crypto.randomInt(100000, 1000000).toString();
 
     const hash =
       crypto
@@ -582,9 +569,10 @@ userSchema.methods.verifyOTP =
         .update(otp)
         .digest("hex");
 
-    const isValid =
-      this.otpCode ===
-      hash;
+    const storedHash = Buffer.from(this.otpCode || "", "hex");
+    const suppliedHash = Buffer.from(hash, "hex");
+    const isValid = storedHash.length === suppliedHash.length &&
+      crypto.timingSafeEqual(storedHash, suppliedHash);
 
     if (!isValid) {
       this.otpAttempts += 1;

@@ -29,11 +29,7 @@ const storage =
 
       /* ================= PRODUCT IMAGES ================= */
 
-      if (
-        req.originalUrl.includes(
-          "/products"
-        )
-      ) {
+      if (req.originalUrl.includes("/products") || req.originalUrl.includes("/seller/upload")) {
         folder =
           "rkfashion/products";
       }

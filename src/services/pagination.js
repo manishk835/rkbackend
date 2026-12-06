@@ -1,0 +1,1 @@
+exports.parse=q=>{const page=Math.max(1,parseInt(q.page,10)||1),limit=Math.max(1,Math.min(60,parseInt(q.limit,10)||20));return{page,limit,skip:(page-1)*limit}};exports.result=(items,total,page,limit)=>({items,total,page,limit,totalPages:Math.ceil(total/limit),hasNextPage:page*limit<total,hasPreviousPage:page>1});

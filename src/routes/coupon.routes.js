@@ -93,7 +93,7 @@ router.post(
   "/validate",
 
   validateLimiter,
-
+  protect,
   validateCoupon
 );
 

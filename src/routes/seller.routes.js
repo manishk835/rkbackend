@@ -1,141 +1,42 @@
-// src/routes/seller.routes.js
-
+// Seller dashboard API. Every route is scoped to the authenticated, approved seller.
 const express = require("express");
-
 const router = express.Router();
+const seller = require("../controllers/seller.controller");
+const upload = require("../middlewares/upload.middleware");
+const { uploadMultipleImages } = require("../controllers/upload.controller");
+const { protect, requireRole, approvedSeller } = require("../middlewares/auth.middleware");
+const sellerAccess = [protect, requireRole("seller"), approvedSeller];
 
-/* ======================================================
-   CONTROLLERS
-====================================================== */
+router.post("/upload", ...sellerAccess, upload.array("images", 6), uploadMultipleImages);
+router.get("/profile", ...sellerAccess, seller.getSellerProfile);
+router.patch("/profile", ...sellerAccess, seller.updateSellerProfile);
+router.get("/dashboard", ...sellerAccess, seller.getSellerDashboard);
+router.get("/analytics", ...sellerAccess, seller.getSellerAnalytics);
 
-const {
-  getSellerProducts,
-  getSingleSellerProduct,
-  getSellerOrders,
-  getSellerDashboard,
-  getSellerAnalytics,
-  getLowStockProducts,
+router.get("/products", ...sellerAccess, seller.getSellerProducts);
+router.get("/products/low-stock", ...sellerAccess, seller.getLowStockProducts);
+router.get("/products/:id", ...sellerAccess, seller.getSingleSellerProduct);
+router.put("/products/:id", ...sellerAccess, seller.updateSellerProduct);
+router.patch("/products/:id/toggle", ...sellerAccess, seller.toggleSellerProductStatus);
+router.delete("/products/:id", ...sellerAccess, seller.deleteSellerProduct);
 
-  updateSellerProduct,
-  deleteSellerProduct,
-  toggleSellerProductStatus,
+router.get("/inventory", ...sellerAccess, seller.getSellerInventory);
+router.patch("/inventory/adjust", ...sellerAccess, seller.adjustSellerInventory);
 
-  getWalletTransactions,
-  withdrawFromWallet,
-} = require("../controllers/seller.controller");
+router.get("/orders", ...sellerAccess, seller.getSellerOrders);
+router.patch("/orders/:id/status", ...sellerAccess, seller.updateSellerOrderStatus);
+router.post("/orders/:id/cancel", ...sellerAccess, seller.cancelSellerOrderItems);
 
-/* ======================================================
-   MIDDLEWARES
-====================================================== */
+router.get("/reviews", ...sellerAccess, seller.getSellerReviews);
+router.patch("/reviews/:id/reply", ...sellerAccess, seller.replySellerReview);
 
-const {
-  protect,
-  requireRole,
-  approvedSeller,
-} = require("../middlewares/auth.middleware");
+router.get("/returns", ...sellerAccess, seller.getSellerReturns);
+router.patch("/returns/:id", ...sellerAccess, seller.updateSellerReturn);
 
-/* ======================================================
-   SELLER ACCESS
-====================================================== */
+router.get("/notifications", ...sellerAccess, seller.getSellerNotifications);
+router.patch("/notifications/read-all", ...sellerAccess, seller.markAllSellerNotificationsRead);
+router.patch("/notifications/:id/read", ...sellerAccess, seller.markSellerNotificationRead);
 
-const sellerAccess = [
-  protect,
-  requireRole("seller"),
-  approvedSeller,
-];
-
-/* ======================================================
-   DASHBOARD
-====================================================== */
-
-router.get(
-  "/dashboard",
-  sellerAccess,
-  getSellerDashboard
-);
-
-/* ======================================================
-   ANALYTICS
-====================================================== */
-
-router.get(
-  "/analytics",
-  sellerAccess,
-  getSellerAnalytics
-);
-
-/* ======================================================
-   PRODUCTS
-====================================================== */
-
-/* ALL PRODUCTS */
-router.get(
-  "/products",
-  sellerAccess,
-  getSellerProducts
-);
-
-/* LOW STOCK */
-router.get(
-  "/products/low-stock",
-  sellerAccess,
-  getLowStockProducts
-);
-
-/* SINGLE PRODUCT */
-router.get(
-  "/products/:id",
-  sellerAccess,
-  getSingleSellerProduct
-);
-
-/* UPDATE PRODUCT */
-router.put(
-  "/products/:id",
-  sellerAccess,
-  updateSellerProduct
-);
-
-/* TOGGLE ACTIVE STATUS */
-router.patch(
-  "/products/:id/toggle",
-  sellerAccess,
-  toggleSellerProductStatus
-);
-
-/* DELETE PRODUCT */
-router.delete(
-  "/products/:id",
-  sellerAccess,
-  deleteSellerProduct
-);
-
-/* ======================================================
-   ORDERS
-====================================================== */
-
-router.get(
-  "/orders",
-  sellerAccess,
-  getSellerOrders
-);
-
-/* ======================================================
-   WALLET
-====================================================== */
-
-/* GET WALLET */
-router.get(
-  "/wallet",
-  sellerAccess,
-  getWalletTransactions
-);
-
-/* WITHDRAW */
-router.post(
-  "/wallet/withdraw",
-  sellerAccess,
-  withdrawFromWallet
-);
+router.get("/wallet", ...sellerAccess, seller.getWalletTransactions);
 
 module.exports = router;

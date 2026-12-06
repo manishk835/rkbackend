@@ -22,11 +22,8 @@ const {
    MIDDLEWARES
 ====================================================== */
 
-const {
-  protect,
-} = require(
-  "../middlewares/auth.middleware"
-);
+const { protect, requireRole } = require("../middlewares/auth.middleware");
+const customerAccess = [protect, requireRole("user", "customer")];
 
 const rateLimit = require(
   "express-rate-limit"
@@ -60,7 +57,7 @@ const cartLimiter =
 ====================================================== */
 
 router.use(
-  protect,
+  ...customerAccess,
   cartLimiter
 );
 
