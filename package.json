@@ -4,7 +4,8 @@
   "type": "commonjs",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "nodemon src/index.js"
+    "dev": "nodemon src/index.js",
+    "check": "node --check src/index.js && node --check src/controllers/marketplace.controller.js && node --check src/routes/marketplace.routes.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

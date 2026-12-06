@@ -475,6 +475,8 @@ app.use(
   "/api/support",
   supportRoutes
 );
+app.use("/api/marketplace", require("./routes/marketplace.routes"));
+
 /* ======================================================
    404 HANDLER
 ====================================================== */
