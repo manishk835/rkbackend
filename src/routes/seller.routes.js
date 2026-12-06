@@ -38,6 +38,5 @@ router.patch("/notifications/read-all", ...sellerAccess, seller.markAllSellerNot
 router.patch("/notifications/:id/read", ...sellerAccess, seller.markSellerNotificationRead);
 
 router.get("/wallet", ...sellerAccess, seller.getWalletTransactions);
-router.post("/wallet/withdraw", ...sellerAccess, seller.withdrawFromWallet);
 
 module.exports = router;
