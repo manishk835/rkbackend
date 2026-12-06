@@ -108,7 +108,7 @@ exports.getSellerOrders = async (
 
         return {
           _id: order._id,
-          status: order.status,
+          status: sellerItems.every(item => item.status === sellerItems[0]?.status) ? sellerItems[0]?.status : "Mixed",
           paymentStatus:
             order.paymentStatus,
           createdAt:
