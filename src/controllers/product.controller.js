@@ -512,7 +512,9 @@ exports.searchProducts = async (
     }
 
     if (q.length > 80) return res.status(422).json({success:false,message:"Search query is too long"});
-    const safeQuery = q.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\    const regex = new RegExp(q, "i");");
+    const specials = new Set([".", "*", "+", "?", "^", "$", "{", "}", "(", ")", "|", "[", "]", String.fromCharCode(92)]);
+    const slash = String.fromCharCode(92);
+    const safeQuery = q.split("").map(ch => specials.has(ch) ? slash + ch : ch).join("");
     const regex = new RegExp(safeQuery, "i");
 
     const products =
