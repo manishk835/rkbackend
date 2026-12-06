@@ -143,7 +143,7 @@ exports.createOrder = async (req,res) => {
         if(!coupon)throw Object.assign(new Error("Coupon is invalid or expired"),{statusCode:422});
         if(subtotal<Number(coupon.minOrderAmount||0))throw Object.assign(new Error("Minimum order amount for this coupon is ₹"+coupon.minOrderAmount),{statusCode:422});
         if(coupon.usageLimit&&coupon.usedCount>=coupon.usageLimit)throw Object.assign(new Error("Coupon usage limit reached"),{statusCode:422});
-        const used=await Order.countDocuments({user:req.user._id,coupon:coupon._id}).session(session);
+        const used=await Order.countDocuments({user:req.user._id,coupon:coupon._id,status:{$ne:"Cancelled"}}).session(session);
         if(used>=Number(coupon.perUserLimit||1))throw Object.assign(new Error("You have already used this coupon"),{statusCode:422});
         discount=coupon.discountType==="percentage"?subtotal*Number(coupon.discountValue)/100:Number(coupon.discountValue);
         if(coupon.maxDiscountAmount)discount=Math.min(discount,Number(coupon.maxDiscountAmount));
@@ -655,9 +655,14 @@ exports.downloadInvoice = async (req, res) => {
 
   try {
 
-    const order = await Order.findById(
-      req.params.id
-    );
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: "Invalid order id" });
+    }
+
+    const order = await Order.findOne({
+      _id: req.params.id,
+      user: req.user._id,
+    });
 
     if (!order) {
 
