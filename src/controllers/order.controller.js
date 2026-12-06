@@ -566,14 +566,17 @@ exports.cancelOrder = async (req, res) => {
             }
           );
 
-        order.paymentStatus =
-          "REFUNDED";
-
-        order.paymentLogs.push({
-          event:
-            "refund.processed",
-          payload: refund,
-        });
+        order.paymentStatus="REFUNDED";
+        const paymentRecord=await Payment.findOne({providerPaymentId:order.razorpay.paymentId});
+        if(paymentRecord){
+          paymentRecord.refundAmount=Number(order.totalAmount);
+          paymentRecord.status="refunded";
+          paymentRecord.metadata={...(paymentRecord.metadata||{}),lastRefundId:refund.id,cancelledByCustomer:true};
+          await paymentRecord.save();
+        }else{
+          await Payment.create({order:order._id,user:req.user._id,provider:"razorpay",providerPaymentId:order.razorpay.paymentId,amount:Number(order.totalAmount),refundAmount:Number(order.totalAmount),currency:"INR",status:"refunded",metadata:{lastRefundId:refund.id,cancelledByCustomer:true}});
+        }
+        order.paymentLogs.push({event:"refund.processed",payload:{refundId:refund.id,amount:Number(order.totalAmount)}});
 
       } catch (refundErr) {
         console.error("Refund failed:",refundErr);
@@ -1017,7 +1020,7 @@ exports.refundPayment = async (req,res) => {
     if(!mongoose.Types.ObjectId.isValid(orderId))return res.status(400).json({success:false,message:"Invalid order ID"});
     const order=await Order.findById(orderId);
     if(!order||order.paymentStatus!=="PAID"||!order.razorpay?.paymentId)return res.status(409).json({success:false,message:"Only captured Razorpay orders can be refunded through this endpoint"});
-    const payment=await Payment.findOne({order:order._id,provider:"razorpay"});
+    const payment=await Payment.findOne({order:order._id,provider:"razorpay",providerPaymentId:order.razorpay.paymentId});
     if(payment?.status==="refunded"||Number(payment?.refundAmount)>=Number(order.totalAmount))return res.status(409).json({success:false,message:"This order has already been fully refunded"});
     const outstanding=Math.round((Number(order.totalAmount)-(Number(payment?.refundAmount)||0))*100);
     if(outstanding<=0)return res.status(409).json({success:false,message:"No refundable balance remains"});
