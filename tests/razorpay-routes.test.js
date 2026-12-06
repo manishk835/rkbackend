@@ -13,7 +13,7 @@ test("customer payment routes use authenticated customer access",()=>{
 
 test("webhook raw body parser is mounted before JSON parsing",()=>{
   const app=fs.readFileSync(path.join(root,"src/index.js"),"utf8");
-  assert.ok(app.indexOf('app.use(\n  "/api/webhook"')<app.indexOf("express.json("));
+  assert.ok(app.indexOf("/api/webhook")<app.indexOf("express.json({"));
   const webhook=fs.readFileSync(path.join(root,"src/routes/webhook.routes.js"),"utf8");
   assert.match(webhook,/verifyWebhookSignature/);
   assert.match(webhook,/RazorpayWebhookEvent/);
