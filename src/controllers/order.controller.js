@@ -106,7 +106,8 @@ exports.createOrder = async (req,res) => {
   try {
     const {customer,items,paymentMethod,couponCode}=req.body;
     const checkoutRequestId=String(req.headers["idempotency-key"]||"").trim();
-    if(checkoutRequestId&&(checkoutRequestId.length<16||checkoutRequestId.length>100))return res.status(422).json({success:false,message:"Invalid checkout idempotency key"});
+    if(!checkoutRequestId)return res.status(428).json({success:false,message:"Idempotency-Key header is required for checkout"});
+    if(checkoutRequestId.length<16||checkoutRequestId.length>100)return res.status(422).json({success:false,message:"Invalid checkout idempotency key"});
     if(checkoutRequestId){const prior=await Order.findOne({checkoutRequestId,user:req.user._id});if(prior)return res.status(200).json(prior);}
     if(!customer?.name||!/^[6-9]\\d{9}$/.test(customer.phone||"")||!customer.address||!customer.city||!/^\\d{6}$/.test(customer.pincode||""))
       return res.status(422).json({success:false,message:"Valid customer name, Indian mobile, address, city and PIN code are required"});
