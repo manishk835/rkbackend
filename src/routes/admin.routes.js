@@ -12,11 +12,10 @@ const rateLimit = require(
   "express-rate-limit"
 );
 
-const {
-  adminAuth,
-} = require(
-  "../middlewares/admin.middleware"
-);
+const { adminAuth } = require("../middlewares/admin.middleware");
+const { requireCsrf } = require("../middlewares/csrf.middleware");
+const { requireAdminPermission } = require("../middlewares/admin-permissions.middleware");
+const adminMgmt = require("../controllers/admin.management.controller");
 
 /* ======================================================
    CONTROLLERS
@@ -209,7 +208,7 @@ router.use(
 
 router.get(
   "/dashboard",
-  getAdminDashboard
+  adminMgmt.dashboard
 );
 
 /* ======================================================
