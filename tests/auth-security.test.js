@@ -63,7 +63,7 @@ test("CSRF rejects cookie-authenticated mutation without matching header", () =>
 });
 
 test("CSRF accepts matching cookie and request header", () => {
-  const req = { method: "PATCH", originalUrl: "/api/profile", cookies: { token: "session", rk_csrf: "abc123" }, get: (name) => name === "x-csrf-token" ? "abc123" : undefined };
+  const req = { method: "PATCH", originalUrl: "/api/profile", cookies: { token: "session", rk_csrf: "a".repeat(64) }, get: (name) => name === "x-csrf-token" ? "a".repeat(64) : undefined };
   const { nextCalled } = invoke(requireCsrf, req);
   assert.equal(nextCalled, true);
 });
