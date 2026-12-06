@@ -115,6 +115,9 @@ const loginLimiter =
    🌐 PUBLIC ROUTES
 ====================================================== */
 
+/* ================= CSRF BOOTSTRAP ================= */
+router.get("/csrf", issueCsrfToken);
+
 /* ================= REGISTER ================= */
 
 router.post(
@@ -216,7 +219,7 @@ router.post(
    🔒 AUTH REQUIRED
 ====================================================== */
 
-router.use(protect);
+router.use(protect, requireCsrf);
 
 /* ================= CURRENT USER ================= */
 
