@@ -43,7 +43,7 @@ There is intentionally no public endpoint to create an admin or promote a custom
 - Customer and seller sessions use an HTTP-only `token` cookie with an 8-hour JWT lifetime.
 - Super Admin sessions use a separate HTTP-only `admin_token` cookie with a 4-hour lifetime.
 - Session JWTs are checked against the current MongoDB role, account status and `tokenVersion`; logout and password changes increment `tokenVersion`.
-- The CSRF token is stored in a readable `rk_csrf` cookie. For every state-changing request authenticated by a cookie, send the same value in the `X-CSRF-Token` header. Fetch `GET /api/auth/csrf` before the first browser login or authenticated mutation; after login, read the rotated `rk_csrf` cookie and send it with mutations.
+- The CSRF token is stored in a readable `rk_csrf` cookie. Send the same value in the `X-CSRF-Token` header for state-changing cookie-authenticated requests. Fetch `GET /api/auth/csrf` to obtain it. For compatibility with existing browser screens, the API also accepts requests with the exact configured `FRONTEND_URL` origin and `Sec-Fetch-Site: same-site|same-origin`; untrusted origins are rejected.
 - Send browser requests with credentials enabled (`credentials: "include"`).
 - Bearer-token clients that do not use authentication cookies are not subject to cookie CSRF checks.
 
