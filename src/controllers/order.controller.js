@@ -1000,76 +1000,31 @@ exports.verifyRazorpayPayment = async (req,res) => {
   }
 };
 
-exports.refundPayment = async (req, res) => {
+exports.refundPayment = async (req,res) => {
   try {
-
-    const { orderId } =
-      req.body;
-
-    const order =
-      await Order.findById(
-        orderId
-      );
-
-    if (
-      !order ||
-      order.paymentStatus !==
-        "PAID"
-    ) {
-
-      return res.status(400).json({
-        message:
-          "Invalid order",
-      });
-
-    }
-
-    const refund =
-      await razorpay.payments.refund(
-        order.razorpay.paymentId,
-        {
-          amount:
-            order.totalAmount *
-            100,
-        }
-      );
-
-    order.paymentStatus =
-      "REFUNDED";
-
-    order.status =
-      "Cancelled";
-
-    order.paymentLogs.push({
-      event:
-        "refund.processed",
-      payload: refund,
-    });
-
+    const {orderId}=req.body||{};
+    if(!mongoose.Types.ObjectId.isValid(orderId))return res.status(400).json({success:false,message:"Invalid order ID"});
+    const order=await Order.findById(orderId);
+    if(!order||order.paymentStatus!=="PAID"||!order.razorpay?.paymentId)return res.status(409).json({success:false,message:"Only captured Razorpay orders can be refunded through this endpoint"});
+    const payment=await Payment.findOne({order:order._id,provider:"razorpay"});
+    if(payment?.status==="refunded"||Number(payment?.refundAmount)>=Number(order.totalAmount))return res.status(409).json({success:false,message:"This order has already been fully refunded"});
+    const outstanding=Math.round((Number(order.totalAmount)-(Number(payment?.refundAmount)||0))*100);
+    if(outstanding<=0)return res.status(409).json({success:false,message:"No refundable balance remains"});
+    const refund=await razorpay.payments.refund(order.razorpay.paymentId,{amount:outstanding,notes:{rk_order_id:String(order._id)}});
+    const refundAmount=Number(refund.amount)/100;
+    const cumulative=Math.round(((Number(payment?.refundAmount)||0)+refundAmount)*100)/100;
+    if(payment){payment.refundAmount=cumulative;payment.status=cumulative+0.01>=Number(order.totalAmount)?"refunded":"partially_refunded";payment.metadata={...(payment.metadata||{}),lastRefundId:refund.id};await payment.save();}
+    order.paymentStatus=cumulative+0.01>=Number(order.totalAmount)?"REFUNDED":"PARTIALLY_REFUNDED";
+    order.paymentLogs.push({event:"refund.processed",payload:{refundId:refund.id,amount:refundAmount}});
+    if(order.status!=="Cancelled")order.status="Cancelled";
     await order.save();
-
-    return res.json({
-      success: true,
-    });
-
-  } catch (error) {
-
-    console.error(
-      "Refund Error:",
-      error
-    );
-
-    return res.status(500).json({
-      message:
-        "Refund failed",
-    });
-
+    await AdminLog.create({admin:req.user?._id,action:"ORDER_REFUNDED",ip:req.ip,userAgent:req.get("user-agent"),method:req.method,endpoint:req.originalUrl,statusCode:200,metadata:{orderId:order._id,refundId:refund.id,amount:refundAmount}});
+    return res.json({success:true,refund:{id:refund.id,amount:refundAmount,cumulativeRefund:cumulative,status:refund.status},order});
+  }catch(error){
+    console.error("Refund error:",error);
+    return res.status(error.statusCode||502).json({success:false,message:"Razorpay did not confirm the refund. No successful refund is recorded."});
   }
 };
-
-/* ======================================================
-   PAYMENT ANALYTICS
-====================================================== */
 
 exports.getPaymentAnalytics = async (req, res) => {
 
