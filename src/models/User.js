@@ -179,17 +179,8 @@ const userSchema =
 
       businessType: {
         type: String,
-
-        enum: [
-          "fashion",
-          "medical",
-          "grocery",
-          "electronics",
-          "general",
-        ],
-
-        default: null,
-
+        enum: ["fashion"],
+        default: "fashion",
         index: true,
       },
 
@@ -203,6 +194,7 @@ const userSchema =
           "pending",
           "approved",
           "rejected",
+          "suspended",
         ],
 
         default: "none",
