@@ -1,1 +1,1 @@
-const {validationResult}=require("express-validator");exports.validate=(req,res,next)=>{const e=validationResult(req);if(!e.isEmpty())return res.status(422).json({success:false,message:"Validation failed",errors:e.array().map(x=>({field:x.path||x.param,message:x.msg}))});next()};
+exports.validate=(req,res,next)=>{const errors=req._validationErrors||[];delete req._validationErrors;if(errors.length)return res.status(422).json({success:false,message:"Validation failed",errors});next();};
