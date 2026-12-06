@@ -1471,13 +1471,13 @@ exports.adminCancelOrder = async (req,res) => {
         const refund=await razorpay.payments.refund(order.razorpay.paymentId,{amount:Math.round(Number(order.totalAmount)*100)});
         order.paymentLogs.push({event:"admin.refund.processed",payload:refund});
         order.paymentStatus="REFUNDED";
-        await Payment.findOneAndUpdate({order:order._id},{$set:{status:"refunded",refundAmount:Number(order.totalAmount),metadata:{adminRefundId:refund.id}}});
+        await Payment.findOneAndUpdate({order:order._id},{$set:{status:"refunded",refundAmount:Number(order.totalAmount),"metadata.adminRefundId":refund.id}});
       } catch(refundError) {
         console.error("Admin order refund failed:",refundError.message);
         return res.status(502).json({success:false,message:"Payment refund could not be confirmed. The order remains active."});
       }
-    } else if(order.paymentStatus==="PAID" && order.paymentMethod!=="COD") {
-      return res.status(409).json({success:false,message:"Use the payment provider refund workflow before cancelling this paid order"});
+    } else if(order.paymentStatus==="PAID") {
+      return res.status(409).json({success:false,message:"This paid order requires a separately confirmed manual refund before cancellation"});
     }
     await restoreOrderStock(order);
     order.status="Cancelled";
