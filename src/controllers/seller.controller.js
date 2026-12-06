@@ -108,7 +108,7 @@ exports.getSellerOrders = async (
 
         return {
           _id: order._id,
-          status: sellerItems.every(item => item.status === sellerItems[0]?.status) ? sellerItems[0]?.status : "Mixed",
+          status: sellerItems.map(item=>item.status).sort((a,b)=>["Pending","Confirmed","Packed","Shipped","Delivered","Cancelled","Returned"].indexOf(a)-["Pending","Confirmed","Packed","Shipped","Delivered","Cancelled","Returned"].indexOf(b))[0] || "Pending",
           paymentStatus:
             order.paymentStatus,
           createdAt:
@@ -949,17 +949,19 @@ exports.updateSellerOrderStatus = async (req,res) => {
     if(!order)return res.status(404).json({success:false,message:"Order not found"});
     const ownItems=order.items.filter(item=>String(item.seller)===String(req.user._id));
     if(!ownItems.length)return res.status(404).json({success:false,message:"Seller order items not found"});
-    if(ownItems.some(item=>transitions[item.status]!==nextStatus))return res.status(409).json({success:false,message:"One or more items cannot move to this status"});
-    ownItems.forEach(item=>{item.status=nextStatus;});
+    const statusRank={Pending:0,Confirmed:1,Packed:2,Shipped:3,Delivered:4,Cancelled:5,Returned:6};
+    const toUpdate=ownItems.filter(item=>item.status!==nextStatus && statusRank[item.status]<statusRank[nextStatus]);
+    if(toUpdate.some(item=>transitions[item.status]!==nextStatus))return res.status(409).json({success:false,message:"One or more items cannot move to this status"});
+    toUpdate.forEach(item=>{item.status=nextStatus;});
     const allStatuses=order.items.map(item=>item.status);
     if(allStatuses.every(status=>status===nextStatus))order.status=nextStatus;
     order.statusHistory.push({status:order.status,note:"Seller updated own order items",updatedAt:new Date()});
     if(nextStatus==="Delivered" && ownItems.length)order.deliveredAt=new Date();
     await order.save();
     const statusLower=nextStatus.toLowerCase();
-    await marketplace.OrderItem.updateMany({order:order._id,seller:req.user._id},{$set:{status:statusLower}});
+    if(toUpdate.length)await marketplace.OrderItem.updateMany({order:order._id,seller:req.user._id,variantSku:{$in:toUpdate.map(item=>item.variantSku)}},{$set:{status:statusLower}});
     await SellerNotification.create({user:order.user,title:"Order status updated",message:"A seller has updated an item in your order to "+nextStatus,type:"order",link:"/account/orders",data:{orderId:order._id}});
-    return res.json({success:true,orderId:order._id,updatedItems:ownItems.length,status:nextStatus});
+    return res.json({success:true,orderId:order._id,updatedItems:toUpdate.length,status:nextStatus});
   } catch(error) { console.error("Seller order status:",error); return res.status(500).json({success:false,message:"Could not update order"}); }
 };
 
@@ -1012,8 +1014,9 @@ exports.cancelSellerOrderItems = async (req,res) => {
     if(!order)return res.status(404).json({success:false,message:"Order not found"});
     const ownItems=order.items.filter(item=>String(item.seller)===String(req.user._id));
     if(!ownItems.length)return res.status(404).json({success:false,message:"Seller order items not found"});
-    if(ownItems.some(item=>!["Pending","Confirmed"].includes(item.status)))return res.status(409).json({success:false,message:"Only unshipped seller items can be cancelled"});
-    for(const item of ownItems){
+    const cancellable=ownItems.filter(item=>["Pending","Confirmed"].includes(item.status));
+    if(!cancellable.length)return res.status(409).json({success:false,message:"There are no unshipped seller items available to cancel"});
+    for(const item of cancellable){
       const product=await Product.findOne({_id:item.productId,seller:req.user._id});
       const variant=product?.variants?.find(v=>v.sku===item.variantSku);
       if(product&&variant){variant.stock+=item.quantity;product.totalStock+=item.quantity;product.inStock=product.totalStock>0;await product.save();await marketplace.Inventory.findOneAndUpdate({product:product._id,variantSku:item.variantSku,seller:req.user._id},{$set:{available:variant.stock},$push:{movements:{type:"release",quantity:item.quantity,reason:"Seller cancelled unfulfilled order item",createdBy:req.user._id}}},{upsert:true,new:true});}
@@ -1023,8 +1026,8 @@ exports.cancelSellerOrderItems = async (req,res) => {
     order.statusHistory.push({status:order.status,note:"Seller cancelled own unfulfilled order items",updatedAt:new Date()});
     order.cancelledAt=new Date();
     await order.save();
-    await marketplace.OrderItem.updateMany({order:order._id,seller:req.user._id},{$set:{status:"cancelled"}});
+    await marketplace.OrderItem.updateMany({order:order._id,seller:req.user._id,variantSku:{$in:cancellable.map(item=>item.variantSku)}},{$set:{status:"cancelled"}});
     await SellerNotification.create({user:order.user,title:"Order item cancelled",message:"A seller cancelled an unfulfilled item in your order. If you prepaid, the payment refund will be handled separately.",type:"order",link:"/account/orders",data:{orderId:order._id}});
-    return res.json({success:true,orderId:order._id,cancelledItems:ownItems.length,refundRequiresPaymentWorkflow:order.paymentStatus==="PAID"});
+    return res.json({success:true,orderId:order._id,cancelledItems:cancellable.length,refundRequiresPaymentWorkflow:order.paymentStatus==="PAID"});
   } catch(error){console.error("Seller cancellation:",error);return res.status(500).json({success:false,message:"Could not cancel seller order items"});}
 };
