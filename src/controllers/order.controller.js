@@ -945,6 +945,11 @@ exports.downloadInvoice = async (req, res) => {
    CREATE RAZORPAY ORDER
 ====================================================== */
 
+exports.getPaymentConfig = async (req,res) => {
+  const enabled=isRazorpayTestMode()&&Boolean(process.env.RAZORPAY_WEBHOOK_SECRET);
+  return res.json({razorpayEnabled:enabled,mode:"test",availableMethods:enabled?["upi","card","netbanking","wallet","other_merchant_enabled_methods"]:[],message:enabled?"Razorpay test checkout is configured":"Razorpay test credentials and webhook secret are not configured; COD remains available"});
+};
+
 exports.createRazorpayOrder = async (req,res) => {
   try {
     const {orderId}=req.body||{};
