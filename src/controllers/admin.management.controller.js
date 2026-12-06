@@ -24,7 +24,7 @@ exports.dashboard=wrap(async(req,res)=>{
   Order.aggregate([{$match:{status:"Delivered"}},{$group:{_id:null,total:{$sum:"$totalAmount"}}}]),
   Order.aggregate([{$match:{createdAt:{$gte:new Date(Date.now()-30*86400000)},paymentStatus:"PAID"}},{$group:{_id:{$dateToString:{format:"%Y-%m-%d",date:"$createdAt"}},revenue:{$sum:"$totalAmount"},orders:{$sum:1}}},{$sort:{_id:1}}])
  ]);
- res.json({success:true,stats:{totalSales:revenueAgg[0]?.total||0,totalRevenue:revenueAgg[0]?.total||0,totalOrders, totalCustomers:customers,totalSellers:sellers,totalProducts:products,pendingOrders,pendingSellers,pendingProducts},revenueChart:revenueChart.map(x=>({date:x._id,revenue:x.revenue,orders:x.orders}))});
+ const chartData=revenueChart.map(x=>({date:x._id,revenue:x.revenue,orders:x.orders}));res.json({success:true,stats:{totalSales:revenueAgg[0]?.total||0,totalRevenue:revenueAgg[0]?.total||0,totalOrders,totalCustomers:customers,totalSellers:sellers,totalProducts:products,pendingOrders,pendingSellers,pendingProducts},totalRevenue:revenueAgg[0]?.total||0,totalOrders,totalUsers:customers,totalCustomers:customers,totalSellers:sellers,totalProducts:products,pendingOrders,pendingSellers,pendingProducts,chartData,revenueChart:chartData});
 });
 
 exports.products=wrap(async(req,res)=>{
