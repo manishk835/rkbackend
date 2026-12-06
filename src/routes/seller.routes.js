@@ -22,6 +22,7 @@ router.patch("/inventory/adjust", ...sellerAccess, seller.adjustSellerInventory)
 
 router.get("/orders", ...sellerAccess, seller.getSellerOrders);
 router.patch("/orders/:id/status", ...sellerAccess, seller.updateSellerOrderStatus);
+router.post("/orders/:id/cancel", ...sellerAccess, seller.cancelSellerOrderItems);
 
 router.get("/reviews", ...sellerAccess, seller.getSellerReviews);
 router.patch("/reviews/:id/reply", ...sellerAccess, seller.replySellerReview);
