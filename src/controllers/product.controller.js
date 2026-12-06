@@ -19,6 +19,12 @@ const syncInventory = async (product) => {
 };
 const Category = require("../models/Category");
 const slugify = require("slugify");
+const normalizeFashionCategory = (category, subCategory) => {
+  let root = String(category || "").trim().toLowerCase();
+  let child = String(subCategory || "").trim().toLowerCase();
+  if (root !== "fashion" && !child) { child = root; root = "fashion"; }
+  return { category: root, subCategory: child };
+};
 
 /* ======================================================
    CREATE PRODUCT
@@ -65,16 +71,18 @@ exports.createProduct = async (req, res) => {
       });
     }
 
-    /* ================= CATEGORY ================= */
+    /* ================= FASHION TAXONOMY ================= */
 
-    const categoryDoc = await Category.findOne({
-      slug: category.toLowerCase(),
-    });
-
-    if (!categoryDoc) {
-      return res.status(400).json({
-        message: "Invalid category",
-      });
+    const taxonomy = normalizeFashionCategory(category, subCategory);
+    if (taxonomy.category !== "fashion" || !taxonomy.subCategory) {
+      return res.status(422).json({ success:false, message:"Products must belong to the fashion category and a valid fashion subcategory" });
+    }
+    const [categoryDoc, subCategoryDoc] = await Promise.all([
+      Category.findOne({ slug:"fashion", isActive:true }),
+      Category.findOne({ slug:taxonomy.subCategory, isActive:true, parentSlug:"fashion" })
+    ]);
+    if (!categoryDoc || !subCategoryDoc) {
+      return res.status(422).json({ success:false, message:"Invalid fashion subcategory" });
     }
 
     /* ================= SKU VALIDATION ================= */
@@ -135,8 +143,8 @@ exports.createProduct = async (req, res) => {
 
       price: Number(price),
 
-      category: category.toLowerCase(),
-      subCategory: subCategory?.toLowerCase(),
+      category: taxonomy.category,
+      subCategory: taxonomy.subCategory,
 
       brand,
 
@@ -183,6 +191,16 @@ exports.updateProduct = async (req, res) => {
     if (req.user?.role === "admin") allowedFields.push("isActive","isFeatured","isNewArrival","isBestSeller");
     const updateData = {};
     for (const key of allowedFields) if (req.body[key] !== undefined) updateData[key] = req.body[key];
+    if (updateData.category !== undefined || updateData.subCategory !== undefined) {
+      const existingProduct = await Product.findById(id).select("category subCategory");
+      if (!existingProduct) return res.status(404).json({ success:false, message:"Product not found" });
+      const taxonomy = normalizeFashionCategory(updateData.category ?? existingProduct.category, updateData.subCategory ?? existingProduct.subCategory);
+      if (taxonomy.category !== "fashion" || !taxonomy.subCategory || !(await Category.exists({slug:taxonomy.subCategory,isActive:true,parentSlug:"fashion"}))) {
+        return res.status(422).json({success:false,message:"Only valid fashion subcategories are allowed"});
+      }
+      updateData.category = taxonomy.category;
+      updateData.subCategory = taxonomy.subCategory;
+    }
 
     /* ================= SKU VALIDATION ================= */
 
@@ -222,11 +240,9 @@ exports.updateProduct = async (req, res) => {
 
     /* ================= UPDATE ================= */
 
+    const ownershipFilter = req.user?.role === "admin" ? { _id:id } : { _id:id, seller:req.user._id };
     const product = await Product.findOneAndUpdate(
-      {
-        _id: id,
-        seller: req.user._id,
-      },
+      ownershipFilter,
       {
         $set: {
           ...updateData,
