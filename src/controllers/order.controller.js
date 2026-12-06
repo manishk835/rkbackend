@@ -1,6 +1,7 @@
 // src/controllers/order.controller.js
 
 const Order = require("../models/Order");
+const Coupon = require("../models/Coupon");
 const mongoose = require("mongoose");
 const PDFDocument = require("pdfkit");
 const User = require("../models/User");
@@ -102,7 +103,10 @@ exports.createOrder = async (req,res) => {
   const session=await mongoose.startSession();
   let createdOrder=null;
   try {
-    const {customer,items,paymentMethod}=req.body;
+    const {customer,items,paymentMethod,couponCode}=req.body;
+    const checkoutRequestId=String(req.headers["idempotency-key"]||"").trim();
+    if(checkoutRequestId&&(checkoutRequestId.length<16||checkoutRequestId.length>100))return res.status(422).json({success:false,message:"Invalid checkout idempotency key"});
+    if(checkoutRequestId){const prior=await Order.findOne({checkoutRequestId,user:req.user._id});if(prior)return res.status(200).json(prior);}
     if(!customer?.name||!/^[6-9]\\d{9}$/.test(customer.phone||"")||!customer.address||!customer.city||!/^\\d{6}$/.test(customer.pincode||""))
       return res.status(422).json({success:false,message:"Valid customer name, Indian mobile, address, city and PIN code are required"});
     if(!Array.isArray(items)||!items.length||items.length>30)return res.status(422).json({success:false,message:"Order must contain 1-30 items"});
@@ -130,8 +134,24 @@ exports.createOrder = async (req,res) => {
         const attrs=variant.attributes?.toObject?.()||variant.attributes||{};
         orderItems.push({productId:product._id,seller:product.seller,title:product.title||product.name,price,quantity:item.quantity,thumbnail:product.thumbnail||product.images?.[0]?.url||"",variantSku:sku,variantName:variant.name||"",size:attrs.size||"",color:attrs.color||"",commission,commissionAmount,sellerEarning,status:"Pending"});
       }
-      const shippingFee=subtotal>=999?0:49,totalAmount=subtotal+shippingFee,estimatedDelivery=new Date(Date.now()+5*86400000);
-      const [order]=await Order.create([{user:req.user._id,customer,items:orderItems,subtotal,shippingFee,discount:0,totalAmount,paymentMethod,paymentStatus:paymentMethod==="COD"?"PENDING":"INITIATED",status:"Pending",estimatedDelivery,statusHistory:[{status:"Pending",updatedAt:new Date()}]}],{session});
+      const shippingFee=subtotal>=999?0:49;
+      let discount=0,coupon=null;
+      if(couponCode){
+        coupon=await Coupon.findOne({code:String(couponCode).trim().toUpperCase(),isActive:true,expiresAt:{$gt:new Date()}}).session(session);
+        if(!coupon)throw Object.assign(new Error("Coupon is invalid or expired"),{statusCode:422});
+        if(subtotal<Number(coupon.minOrderAmount||0))throw Object.assign(new Error("Minimum order amount for this coupon is ₹"+coupon.minOrderAmount),{statusCode:422});
+        if(coupon.usageLimit&&coupon.usedCount>=coupon.usageLimit)throw Object.assign(new Error("Coupon usage limit reached"),{statusCode:422});
+        const used=await Order.countDocuments({user:req.user._id,coupon:coupon._id}).session(session);
+        if(used>=Number(coupon.perUserLimit||1))throw Object.assign(new Error("You have already used this coupon"),{statusCode:422});
+        discount=coupon.discountType==="percentage"?subtotal*Number(coupon.discountValue)/100:Number(coupon.discountValue);
+        if(coupon.maxDiscountAmount)discount=Math.min(discount,Number(coupon.maxDiscountAmount));
+        discount=Math.min(subtotal,Math.round(discount));
+        const couponUpdate=await Coupon.updateOne({_id:coupon._id,isActive:true,...(coupon.usageLimit?{usedCount:{$lt:coupon.usageLimit}}:{})},{$inc:{usedCount:1}},{session});
+        if(!couponUpdate.modifiedCount)throw Object.assign(new Error("Coupon usage limit reached"),{statusCode:422});
+      }
+      const totalAmount=Math.max(0,subtotal+shippingFee-discount),estimatedDelivery=new Date(Date.now()+5*86400000);
+      const [order]=await Order.create([{user:req.user._id,customer,items:orderItems,subtotal,shippingFee,discount,coupon:coupon?coupon._id:undefined,couponCode:coupon?.code,checkoutRequestId:checkoutRequestId||undefined,totalAmount,paymentMethod,paymentStatus:paymentMethod==="COD"?"PENDING":"INITIATED",status:"Pending",estimatedDelivery,statusHistory:[{status:"Pending",updatedAt:new Date()}]}],{session});
+      if(paymentMethod==="COD")await Payment.create([{order:order._id,user:req.user._id,provider:"cod",amount:totalAmount,currency:"INR",status:"created"}],{session});
       createdOrder=order;
       await OrderItem.insertMany(order.items.map(i=>({order:order._id,product:i.productId,seller:i.seller,variantSku:i.variantSku,title:i.title,thumbnail:i.thumbnail,quantity:i.quantity,unitPrice:i.price,lineTotal:i.price*i.quantity,status:"placed"})),{session});
     });
@@ -142,6 +162,7 @@ exports.createOrder = async (req,res) => {
     return res.status(201).json(createdOrder);
   } catch(error) {
     console.error("Create Order Error:",error);
+    if(error.code===11000&&checkoutRequestId){const prior=await Order.findOne({checkoutRequestId,user:req.user._id});if(prior)return res.status(200).json(prior);}
     return res.status(error.statusCode||500).json({success:false,message:error.statusCode?error.message:"Order creation failed"});
   } finally {
     await session.endSession();
