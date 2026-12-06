@@ -10,3 +10,11 @@ exports.ReturnRequest=model("ReturnRequest",{order:{type:O,ref:"Order",required:
 exports.Banner=model("Banner",{title:{type:String,required:true},subtitle:String,image:{url:{type:String,required:true},publicId:String,alt:String},mobileImage:M,href:{type:String,default:"/products"},placement:{type:String,enum:["home-hero","home-promo","category"],default:"home-promo",index:true},categorySlug:String,startsAt:Date,endsAt:Date,sortOrder:{type:Number,default:0},isActive:{type:Boolean,default:true,index:true},createdBy:{type:O,ref:"User"}});
 exports.Wishlist=model("Wishlist",{user:{type:O,ref:"User",required:true,unique:true},products:[{type:O,ref:"Product"}]});
 exports.OrderItem=model("OrderItem",{order:{type:O,ref:"Order",required:true,index:true},product:{type:O,ref:"Product",required:true},seller:{type:O,ref:"User",required:true,index:true},variantSku:{type:String,required:true},title:String,thumbnail:String,quantity:{type:Number,min:1,required:true},unitPrice:{type:Number,min:0,required:true},lineTotal:{type:Number,min:0,required:true},status:{type:String,enum:["placed","confirmed","packed","shipped","delivered","cancelled","returned"],default:"placed"}});
+
+exports.Inventory.schema.index({product:1,variantSku:1},{unique:true});
+exports.Review.schema.index({product:1,user:1},{unique:true});
+exports.Payment.schema.index({provider:1,providerPaymentId:1},{unique:true,sparse:true});
+exports.OrderItem.schema.index({order:1,seller:1});
+exports.ReturnRequest.schema.index({order:1,user:1});
+exports.Brand.schema.index({isActive:1,isFeatured:1,name:1});
+exports.Banner.schema.index({placement:1,isActive:1,sortOrder:1});
