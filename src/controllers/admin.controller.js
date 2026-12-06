@@ -109,10 +109,11 @@ const adminLogin = async (req, res) => {
         });
       }
 
-      const verified = speakeasy.totp({
+      const verified = speakeasy.totp.verify({
         secret: admin.twoFactorSecret,
         encoding: "base32",
-        token: otp,
+        token: String(otp),
+        window: 1,
       });
 
       if (!verified) {
@@ -291,10 +292,11 @@ const verify2FA = async (req, res) => {
       });
     }
 
-    const verified = speakeasy.totp({
+    const verified = speakeasy.totp.verify({
       secret: user.twoFactorSecret,
       encoding: "base32",
-      token,
+      token: String(token || ""),
+      window: 1,
     });
 
     if (!verified) {
