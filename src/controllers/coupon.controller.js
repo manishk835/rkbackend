@@ -385,6 +385,8 @@ exports.validateCoupon =
 
               coupon:
                 coupon._id,
+
+              status: { $ne: "Cancelled" },
             }
           );
 
