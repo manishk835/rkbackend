@@ -10,3 +10,7 @@ Existing User, Product (embedded variants/images), Category, Cart, Address, Orde
 - Admin brand CRUD: `POST /api/marketplace/admin/brands` body `{name,slug,logo?,description?,website?,isFeatured?,isActive?}`; `PATCH /api/marketplace/admin/brands/:id` accepts the same fields optionally; `DELETE /api/marketplace/admin/brands/:id` soft-deactivates the brand.
 - Admin payments: `GET /api/marketplace/admin/payments?status=captured&page=1&limit=20` returns persisted Razorpay payment attempts with related order and customer summaries.
 - Admin review queue: `GET /api/marketplace/admin/reviews?status=pending&page=1&limit=20`.
+
+
+## Migration
+After setting MONGO_URI, run `npm run seed:fashion` to create the fashion-only category tree. Run `npm run sync:marketplace` once to backfill embedded product variants, stock, historical order line snapshots, Razorpay/COD payment records and legacy user wishlists into the normalized marketplace collections. The migration is idempotent; take a database backup before running it in production.

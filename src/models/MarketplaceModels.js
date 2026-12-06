@@ -18,3 +18,5 @@ exports.OrderItem.schema.index({order:1,seller:1});
 exports.ReturnRequest.schema.index({order:1,user:1});
 exports.Brand.schema.index({isActive:1,isFeatured:1,name:1});
 exports.Banner.schema.index({placement:1,isActive:1,sortOrder:1});
+exports.OrderItem.schema.index({order:1,product:1,variantSku:1},{unique:true});
+exports.Payment.schema.index({providerOrderId:1},{unique:true,sparse:true});

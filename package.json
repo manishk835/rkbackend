@@ -6,7 +6,8 @@
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
     "check": "find src -type f -name '*.js' -print0 | xargs -0 -n1 node --check",
-    "seed:fashion": "node src/seed/fashionCategories.seed.js"
+    "seed:fashion": "node src/seed/fashionCategories.seed.js",
+    "sync:marketplace": "node src/seed/syncMarketplaceCollections.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
