@@ -137,3 +137,45 @@ All routes below are mounted under `/api/seller`. Each request requires the auth
 | GET | `/seller/wallet` | No body | Seller wallet transactions |
 
 Seller product creation is handled by `POST /api/products/seller/create`; all new products are inactive and pending until a Super Admin approves them. Price overrides, discounts and commission values are validated or calculated by the backend. The commission rate is read from the seller's marketplace contract at order creation and snapshotted into each order line. Seller earnings and sales reports aggregate only delivered line items owned by the authenticated seller.
+
+
+## Super Admin control plane
+
+All endpoints below are mounted under `/api/admin`. They require the dedicated `admin_token` session, an active account with the server-side `admin` role, and CSRF validation for mutations. Control-plane endpoints also pass a server-defined permission guard. Client-supplied roles or permission arrays are ignored.
+
+| Method | Endpoint | Permission | Purpose |
+|---|---|---|---|
+| GET | `/admin/dashboard` | dashboard.read | Total sales, orders, customers, sellers, products, pending work and 30-day revenue series |
+| GET | `/admin/control/products` | products.manage | Search/filter all non-deleted products |
+| PATCH | `/admin/control/products/:id` | products.manage | Edit approved product fields |
+| PUT | `/admin/control/products/:id/approve` / `reject` | products.manage | Approve or reject seller listings |
+| DELETE | `/admin/control/products/:id` | products.manage | Soft-delete listing |
+| GET/POST/PATCH/DELETE | `/admin/control/categories` | categories.manage | Category and navigation taxonomy management |
+| GET/POST/PATCH/DELETE | `/admin/control/brands` | brands.manage | Brand management |
+| GET/PATCH | `/admin/control/inventory`, `/inventory/adjust` | inventory.manage | Inventory visibility and audited stock adjustments |
+| GET/PATCH | `/admin/control/sellers`, `/sellers/:id/status` | sellers.manage | Applications, approval, rejection, suspension and reactivation |
+| GET | `/admin/control/sellers/:id/performance` | sellers.manage | Delivered sales, units, commission, earnings and top products |
+| GET/PATCH | `/admin/control/customers`, `/customers/:id/block` | customers.manage | Customer accounts and order activity aggregates |
+| GET/GET/PATCH | `/admin/control/orders`, `/orders/:id`, `/orders/:id/status` | orders.manage | Filter orders, view payment/return details and advance valid fulfilment transitions |
+| GET | `/admin/control/finance/summary`, `/finance/payments` | finance.read | Payment status, refund totals and delivered-line commission summary |
+| GET/PATCH | `/admin/control/finance/withdrawals`, `/finance/withdrawals/:id` | payouts.manage | Review, approve, reject and mark seller payouts paid |
+| GET/PATCH | `/admin/control/returns`, `/returns/:id` | returns.manage | Return review and status transitions; refund status must follow the payment refund workflow |
+| GET/POST/PATCH/DELETE | `/admin/control/banners` | website.manage | Homepage and category banner management |
+| GET/POST/PATCH | `/admin/control/coupons` | coupons.manage | Promotional coupon management |
+| GET | `/admin/control/permissions` | system.manage | Server-defined Super Admin permission catalogue |
+| GET | `/admin/control/audit-logs` | audit.read | Searchable administrative audit history |
+| GET/POST | `/admin/control/notifications`, `/notifications/broadcast` | system.manage / notifications.send | Admin notifications and batched customer/seller announcements |
+
+### Admin role model
+
+The current deployment deliberately supports one privileged role: Super Admin (stored as `role=admin` for compatibility with the existing user schema). Permissions are mapped and checked on the backend. The control plane does not create subordinate administrator accounts or accept editable permissions from the browser; a separate least-privilege admin-user model is required before delegated admin roles can be safely enabled.
+
+### Operational safeguards
+
+- Product removal is a soft delete.
+- Seller suspension/rejection revokes existing sessions by incrementing the user's token version.
+- Order fulfilment uses valid forward transitions and synchronizes order-line statuses.
+- Cancellation and return/refund are not simulated by changing an order status; use the dedicated cancellation and payment refund workflows.
+- Inventory adjustments require a product, SKU, non-zero integer delta and reason; each adjustment is recorded.
+- Payouts can only be marked paid after approval. Marking paid is an administrative record and must follow actual off-platform bank/UPI transfer confirmation.
+- Notification broadcasts are capped at 5,000 recipients per request.
