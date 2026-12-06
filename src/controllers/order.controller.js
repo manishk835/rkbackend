@@ -282,6 +282,7 @@ exports.updateOrderStatus = async (req, res) => {
       order.status;
 
     order.status = status;
+    for (const item of order.items) item.status = status;
 
     order.statusHistory.push({
       status,
@@ -545,6 +546,7 @@ exports.cancelOrder = async (req, res) => {
 
     order.status =
       "Cancelled";
+    for (const item of order.items) item.status = "Cancelled";
 
     order.cancelledAt =
       new Date();

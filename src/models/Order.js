@@ -74,6 +74,11 @@ const OrderItemSchema =
           "/placeholder.png",
       },
 
+      variantName: { type:String, default:"" },
+      size: { type:String, default:"" },
+      color: { type:String, default:"" },
+      status: { type:String, enum:allowedStatuses, default:"Pending", index:true },
+
       /* ================= PRICING ================= */
 
       price: {
@@ -363,7 +368,7 @@ const OrderSchema =
 
       /* ================= RETURN ================= */
 
-      isReturnRequested: {
+      returnRequestedAt: Date,\n\n      isReturnRequested: {
         type: Boolean,
 
         default: false,
