@@ -8,6 +8,7 @@ const bcrypt = require("bcryptjs");
 const Product = require("../models/Product");
 const WalletTransaction = require("../models/WalletTransaction");
 const Notification = require("../models/Notification");
+const { calculateCommission } = require("../services/commission");
 const { Payment, ProductVariant, Inventory, ReturnRequest, OrderItem, Seller } = require("../models/MarketplaceModels");
 
 const Razorpay = require("razorpay");
@@ -113,9 +114,9 @@ exports.createOrder = async (req,res) => {
         const updated=await Product.updateOne({_id:product._id,isActive:true,isApproved:true,variants:{$elemMatch:{sku,stock:{$gte:item.quantity},isActive:{$ne:false}}}},{$inc:{"variants.$.stock":-item.quantity,totalStock:-item.quantity}},{session});
         if(!updated.modifiedCount)throw Object.assign(new Error("Insufficient stock for "+(product.title||product.name)),{statusCode:409});
         await syncSkuStock(product._id,sku,session);
-        const line=price*item.quantity;subtotal+=line;const sellerProfile=await Seller.findOne({user:product.seller}).select("commissionRate").session(session);const commission=Math.max(0,Math.min(100,Number(sellerProfile?.commissionRate??10)));const commissionAmount=Math.round(line*commission)/100;
+        const line=price*item.quantity;subtotal+=line;const sellerProfile=await Seller.findOne({user:product.seller}).select("commissionRate").session(session);const {commission,commissionAmount,sellerEarning}=calculateCommission(line,sellerProfile?.commissionRate??10);
         const attrs=variant.attributes?.toObject?.()||variant.attributes||{};
-        orderItems.push({productId:product._id,seller:product.seller,title:product.title||product.name,price,quantity:item.quantity,thumbnail:product.thumbnail||product.images?.[0]?.url||"",variantSku:sku,variantName:variant.name||"",size:attrs.size||"",color:attrs.color||"",commission,commissionAmount,sellerEarning:line-commissionAmount,status:"Pending"});
+        orderItems.push({productId:product._id,seller:product.seller,title:product.title||product.name,price,quantity:item.quantity,thumbnail:product.thumbnail||product.images?.[0]?.url||"",variantSku:sku,variantName:variant.name||"",size:attrs.size||"",color:attrs.color||"",commission,commissionAmount,sellerEarning,status:"Pending"});
       }
       const shippingFee=subtotal>=999?0:49,totalAmount=subtotal+shippingFee,estimatedDelivery=new Date(Date.now()+5*86400000);
       const [order]=await Order.create([{user:req.user._id,customer,items:orderItems,subtotal,shippingFee,discount:0,totalAmount,paymentMethod,paymentStatus:paymentMethod==="COD"?"PENDING":"INITIATED",status:"Pending",estimatedDelivery,statusHistory:[{status:"Pending",updatedAt:new Date()}]}],{session});
