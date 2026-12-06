@@ -1,4 +1,6 @@
 process.env.JWT_SECRET=process.env.JWT_SECRET||"rkfashion-test-secret-not-for-production";
+process.env.RAZORPAY_KEY_ID=process.env.RAZORPAY_KEY_ID||"rzp_test_admin_suite";
+process.env.RAZORPAY_KEY_SECRET=process.env.RAZORPAY_KEY_SECRET||"admin-suite-test-secret";
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const {requireAdminPermission,ADMIN_PERMISSION_MATRIX}=require("../src/middlewares/admin-permissions.middleware");
