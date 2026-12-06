@@ -54,7 +54,7 @@ exports.createProduct = async (req, res) => {
 
     /* ================= VALIDATION ================= */
 
-    if (!productTitle || !price || !category) {
+    if (!productTitle || !Number.isFinite(Number(price)) || Number(price) <= 0 || !category || typeof description !== "string" || description.trim().length < 10) {
       return res.status(400).json({
         message: "Title, price, category required",
       });
@@ -66,7 +66,7 @@ exports.createProduct = async (req, res) => {
       });
     }
 
-    if (!images.length) {
+    if (!Array.isArray(images) || !images.length || images.length > 6 || images.some(image => !image?.url || !image?.public_id || !String(image.url).startsWith("https://res.cloudinary.com/"))) {
       return res.status(400).json({
         message: "Images required",
       });
