@@ -178,11 +178,15 @@ exports.createProduct = async (req, res) => {
 exports.updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
-    const { variants = [] } = req.body;
+    const variants = req.body.variants;
+    const allowedFields = ["title","name","price","category","subCategory","description","shortDescription","variants","attributes","images","thumbnail","brand","tags","searchKeywords","originalPrice","discountPercent","material","fit","pattern","careInstructions"];
+    if (req.user?.role === "admin") allowedFields.push("isActive","isFeatured","isNewArrival","isBestSeller");
+    const updateData = {};
+    for (const key of allowedFields) if (req.body[key] !== undefined) updateData[key] = req.body[key];
 
     /* ================= SKU VALIDATION ================= */
 
-    if (variants.length) {
+    if (Array.isArray(variants) && variants.length) {
 
       const skus = variants
         .map((v) => v.sku)
@@ -214,10 +218,7 @@ exports.updateProduct = async (req, res) => {
 
     /* ================= STOCK ================= */
 
-    const totalStock = variants.reduce(
-      (acc, v) => acc + (Number(v.stock) || 0),
-      0
-    );
+    const totalStock = Array.isArray(variants) ? variants.reduce((acc,v)=>acc+(Number(v.stock)||0),0) : undefined;
 
     /* ================= UPDATE ================= */
 
@@ -227,13 +228,12 @@ exports.updateProduct = async (req, res) => {
         seller: req.user._id,
       },
       {
-        ...req.body,
-
-        category: req.body.category?.toLowerCase(),
-        subCategory:
-          req.body.subCategory?.toLowerCase(),
-
-        totalStock,
+        $set: {
+          ...updateData,
+          ...(updateData.category ? { category: updateData.category.toLowerCase() } : {}),
+          ...(updateData.subCategory ? { subCategory: updateData.subCategory.toLowerCase() } : {}),
+          ...(totalStock !== undefined ? { totalStock } : {}),
+        },
       },
       {
         new: true,
@@ -430,9 +430,7 @@ exports.getProductById = async (
   try {
 
     const product =
-      await Product.findById(
-        req.params.id
-      ).lean();
+      await Product.findOne({ _id:req.params.id, isActive:true, isApproved:true, isDeleted:false }).lean();
 
     if (!product) {
       return res.status(404).json({
