@@ -515,6 +515,7 @@ exports.updateSellerProduct =
 
       product.isApproved =
         false;
+      product.isActive = false;
 
       product.inStock = product.totalStock > 0;
       await product.save();
