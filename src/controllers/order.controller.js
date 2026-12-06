@@ -108,7 +108,7 @@ exports.createOrder = async (req,res) => {
         const sku=item.variant.sku.toUpperCase();
         const variant=product.variants.find(v=>v.sku===sku&&v.isActive!==false);
         if(!variant)throw Object.assign(new Error("Selected variant is unavailable for "+(product.title||product.name)),{statusCode:400});
-        const price=Number(variant.priceOverride??product.price);
+        const price=Number(variant.priceOverride>0?variant.priceOverride:product.price);
         if(!Number.isFinite(price)||price<0)throw Object.assign(new Error("Invalid catalog price"),{statusCode:409});
         const updated=await Product.updateOne({_id:product._id,isActive:true,isApproved:true,variants:{$elemMatch:{sku,stock:{$gte:item.quantity},isActive:{$ne:false}}}},{$inc:{"variants.$.stock":-item.quantity,totalStock:-item.quantity}},{session});
         if(!updated.modifiedCount)throw Object.assign(new Error("Insufficient stock for "+(product.title||product.name)),{statusCode:409});
