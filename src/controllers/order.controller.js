@@ -1512,6 +1512,8 @@ exports.adminRefundReturn = async (req,res) => {
     if(order.paymentMethod!=="RAZORPAY"||!order.razorpay?.paymentId||!["PAID","REFUNDED"].includes(order.paymentStatus)) return res.status(409).json({success:false,message:"This payment requires a separately confirmed manual refund; automated refund was not attempted"});
     const item=order.items.find(x=>String(x.productId)===String(request.product)&&String(x.variantSku)===String(request.variantSku));
     if(!item||request.quantity>item.quantity) return res.status(409).json({success:false,message:"Return quantity does not match the purchased order line"});
+    const alreadyReturned=await ReturnRequest.aggregate([{$match:{_id:{$ne:request._id},order:order._id,product:request.product,variantSku:request.variantSku,status:"refunded"}},{$group:{_id:null,quantity:{$sum:"$quantity"}}}]);
+    if((alreadyReturned[0]?.quantity||0)+request.quantity>item.quantity) return res.status(409).json({success:false,message:"Total refunded quantity cannot exceed the purchased quantity"});
     const product=await Product.findById(request.product);
     if(!product||!product.variants.some(v=>v.sku===request.variantSku)) return res.status(409).json({success:false,message:"The returned product variant is no longer available for stock restoration"});
     const amount=Math.round(Number(item.price)*Number(request.quantity)*100)/100;
@@ -1569,7 +1571,8 @@ exports.adminRefundReturn = async (req,res) => {
         if(!finalized.matchedCount) throw new Error("Return request was already finalized");
       }
     });
-    const finalizedRequest=await ReturnRequest.findById(request._id);\n    try{await Notification.create({user:finalizedRequest.user,title:"Return refund processed",message:"Your return refund of INR "+amount+" has been processed.",type:"payment",link:"/account/orders",data:{orderId:order._id,returnRequestId:request._id,refundId}});}catch(notificationError){console.error("Return refund notification failed:",notificationError.message);}
+    const finalizedRequest=await ReturnRequest.findById(request._id);
+    try{await Notification.create({user:finalizedRequest.user,title:"Return refund processed",message:"Your return refund of INR "+amount+" has been processed.",type:"payment",link:"/account/orders",data:{orderId:order._id,returnRequestId:request._id,refundId}});}catch(notificationError){console.error("Return refund notification failed:",notificationError.message);}
     try{await AdminLog.create({admin:req.user._id,action:"RETURN_REFUNDED",ip:req.ip,userAgent:req.get("user-agent"),method:req.method,endpoint:req.originalUrl,statusCode:200,metadata:{returnRequestId:request._id,orderId:order._id,refundId,amount}});}catch(logError){console.error("Return refund audit failed:",logError.message);}
     return res.json({success:true,returnRequest:finalizedRequest,refund:{id:refundId,amount,cumulativeRefund:cumulative}});
   }catch(error){
