@@ -951,16 +951,28 @@ exports.createRazorpayOrder = async (req,res) => {
     if(order.paymentMethod!=="RAZORPAY")return res.status(409).json({success:false,message:"This order is not configured for online payment"});
     if(order.paymentStatus==="PAID")return res.status(409).json({success:false,message:"Order is already paid"});
     if(order.status==="Cancelled")return res.status(409).json({success:false,message:"Cancelled orders cannot be paid"});
-    const existing=await Payment.findOne({order:order._id,provider:"razorpay",status:"created",providerOrderId:{$exists:true}}).sort({createdAt:-1});
+    let existing=await Payment.findOne({order:order._id,provider:"razorpay",status:"created",providerOrderId:{$exists:true}}).sort({createdAt:-1});
     let rpOrder;
-    if(existing) {
+    if(existing){
       rpOrder={id:existing.providerOrderId,amount:Math.round(Number(existing.amount)*100),currency:existing.currency||"INR"};
-    } else {
-      rpOrder=await razorpay.orders.create({amount:Math.round(Number(order.totalAmount)*100),currency:"INR",receipt:"rk_"+String(order._id).slice(-20),notes:{rk_order_id:String(order._id)}});
-      await Payment.create({order:order._id,user:req.user._id,provider:"razorpay",providerOrderId:rpOrder.id,amount:Number(order.totalAmount),currency:"INR",status:"created"});
+    }else{
+      const locked=await Order.findOneAndUpdate(
+        {_id:order._id,user:req.user._id,paymentStatus:{$ne:"PAID"},$or:[{paymentInitLockUntil:{$exists:false}},{paymentInitLockUntil:{$lt:new Date()}}]},
+        {$set:{paymentInitLockUntil:new Date(Date.now()+60000)}},
+        {new:true}
+      );
+      if(!locked){
+        existing=await Payment.findOne({order:order._id,provider:"razorpay",status:"created",providerOrderId:{$exists:true}}).sort({createdAt:-1});
+        if(!existing)return res.status(409).json({success:false,message:"Payment initialization is already in progress. Please retry in a few seconds."});
+        rpOrder={id:existing.providerOrderId,amount:Math.round(Number(existing.amount)*100),currency:existing.currency||"INR"};
+      }else{
+        rpOrder=await razorpay.orders.create({amount:Math.round(Number(order.totalAmount)*100),currency:"INR",receipt:"rk_"+String(order._id).slice(-20),notes:{rk_order_id:String(order._id)}});
+        await Payment.create({order:order._id,user:req.user._id,provider:"razorpay",providerOrderId:rpOrder.id,amount:Number(order.totalAmount),currency:"INR",status:"created"});
+      }
     }
     order.paymentStatus="INITIATED";
     order.razorpay={...(order.razorpay?.toObject?.()||order.razorpay||{}),orderId:rpOrder.id};
+    order.paymentInitLockUntil=undefined;
     await order.save();
     return res.json({id:rpOrder.id,amount:rpOrder.amount,currency:rpOrder.currency,key:process.env.RAZORPAY_KEY_ID,mode:"test",orderId:String(order._id)});
   } catch(error) {
