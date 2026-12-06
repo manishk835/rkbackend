@@ -806,7 +806,7 @@ exports.forgotPassword =
       }
 
       const user = await User.findOne(
-        /^\\S+@\\S+\\.\\S+$/.test(identifier)
+        /^\S+@\S+\.\S+$/.test(identifier)
           ? { email: identifier }
           : { phone: identifier }
       );
@@ -898,7 +898,7 @@ exports.verifyResetOtp =
       }
 
       const user = await User.findOne(
-        /^\\S+@\\S+\\.\\S+$/.test(identifier)
+        /^\S+@\S+\.\S+$/.test(identifier)
           ? { email: identifier }
           : { phone: identifier }
       );
@@ -995,7 +995,7 @@ exports.resetPassword =
       }
 
       const user = await User.findOne(
-        /^\\S+@\\S+\\.\\S+$/.test(identifier)
+        /^\S+@\S+\.\S+$/.test(identifier)
           ? { email: identifier }
           : { phone: identifier }
       ).select("+password");
