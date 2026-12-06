@@ -111,7 +111,7 @@ exports.protect =
         await User.findById(
           decoded.id
         ).select(
-          "_id name email phone role tokenVersion isBlocked sellerStatus profileImage"
+          "_id name email phone role tokenVersion isBlocked sellerStatus profileImage walletBalance"
         );
 
       if (!user) {
