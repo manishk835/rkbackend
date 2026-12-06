@@ -250,10 +250,7 @@ exports.register =
 
       } else {
 
-        console.log(
-          "OTP (no email):",
-          otp
-        );
+        return res.status(422).json({ message: "Email is required because SMS verification is not configured" });
       }
 
       return res.json({
@@ -437,10 +434,7 @@ exports.resendOtp =
 
       } else {
 
-        console.log(
-          "RESEND OTP:",
-          otp
-        );
+        return res.status(422).json({ message: "Email is required because SMS verification is not configured" });
       }
 
       return res.json({
@@ -833,12 +827,7 @@ exports.forgotPassword =
         });
       }
 
-      const otp =
-        Math.floor(
-          100000 +
-            Math.random() *
-              900000
-        ).toString();
+      const otp = crypto.randomInt(100000, 1000000).toString();
 
       const hash =
         crypto
@@ -871,10 +860,7 @@ exports.forgotPassword =
 
       } else {
 
-        console.log(
-          "RESET OTP:",
-          otp
-        );
+        return res.json({ success: true, message: "If account exists, reset instructions were sent" });
       }
 
       return res.json({
