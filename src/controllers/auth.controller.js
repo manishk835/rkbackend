@@ -151,9 +151,7 @@ exports.register =
         });
       }
 
-      if (
-        password.length < 8
-      ) {
+      if (typeof password !== "string" || password.length < 8) {
         return res.status(400).json({
           message:
             "Password must be at least 8 characters",
@@ -177,10 +175,7 @@ exports.register =
               cleanEmail,
           });
 
-        if (
-          existingEmail &&
-          existingEmail.isVerified
-        ) {
+        if (existingEmail && existingEmail.phone !== phone) {
           return res.status(400).json({
             message:
               "Email already registered",
