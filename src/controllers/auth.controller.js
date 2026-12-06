@@ -7,6 +7,7 @@ const crypto = require("crypto");
 const nodemailer = require("nodemailer");
 
 const User = require("../models/User");
+const { setCsrfCookie, clearCsrfCookie } = require("../middlewares/csrf.middleware");
 
 /* ======================================================
    ENV CHECK
@@ -88,7 +89,7 @@ const generateToken =
       process.env.JWT_SECRET,
 
       {
-        expiresIn: "7d",
+        expiresIn: "8h",
       }
     );
   };
@@ -593,11 +594,8 @@ exports.login =
           user
         );
 
-      res.cookie(
-        "token",
-        token,
-        cookieOptions
-      );
+      res.cookie("token", token, cookieOptions);
+      setCsrfCookie(res);
 
       return res.json({
         success: true,
