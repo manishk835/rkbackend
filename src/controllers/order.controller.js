@@ -7,7 +7,7 @@ const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const Product = require("../models/Product");
 const WalletTransaction = require("../models/WalletTransaction");
-const Payment = require("../models/MarketplaceModels").Payment;
+const { Payment, ProductVariant, Inventory } = require("../models/MarketplaceModels");
 
 const Razorpay = require("razorpay");
 const crypto = require("crypto");
@@ -21,12 +21,23 @@ const razorpay = new Razorpay({
    HELPERS
 ====================================================== */
 
+const syncSkuStock = async (productId, sku) => {
+  const product=await Product.findById(productId).select("seller variants");
+  const variant=product?.variants?.find(v=>v.sku===sku);
+  if(!product||!variant)return;
+  await Promise.all([
+    ProductVariant.findOneAndUpdate({product:productId,sku},{$set:{stock:variant.stock,isActive:variant.isActive!==false,price:variant.priceOverride}},{upsert:true,new:true}),
+    Inventory.findOneAndUpdate({product:productId,variantSku:sku},{$set:{seller:product.seller,available:variant.stock}},{upsert:true,new:true})
+  ]);
+};
+
 const restoreOrderStock = async (order) => {
   for (const item of order.items || []) {
     const qty=Number(item.quantity)||0;
     if(!qty) continue;
     if(item.variantSku) {
       await Product.updateOne({_id:item.productId,"variants.sku":item.variantSku},{$inc:{"variants.$.stock":qty,totalStock:qty}});
+      await syncSkuStock(item.productId,item.variantSku);
     } else {
       await Product.updateOne({_id:item.productId},{$inc:{totalStock:qty}});
     }
@@ -95,8 +106,9 @@ exports.createOrder = async (req, res) => {
       const price=Number(variant.priceOverride ?? product.price);
       if(!Number.isFinite(price)||price<0) throw Object.assign(new Error("Invalid catalog price"),{statusCode:409});
       const stockUpdate=await Product.updateOne({_id:product._id,isActive:true,isApproved:true,variants:{$elemMatch:{sku,stock:{$gte:item.quantity},isActive:{$ne:false}}}},{$inc:{"variants.$.stock":-item.quantity,totalStock:-item.quantity}});
-      if(!stockUpdate.modifiedCount) { for(const x of changed) await Product.updateOne({_id:x.productId},{$inc:{"variants.$[v].stock":x.quantity,totalStock:x.quantity}},{arrayFilters:[{"v.sku":x.sku}]}); return res.status(409).json({success:false,message:"Insufficient stock for "+(product.title||product.name)}); }
+      if(!stockUpdate.modifiedCount) { for(const x of changed) { await Product.updateOne({_id:x.productId},{$inc:{"variants.$[v].stock":x.quantity,totalStock:x.quantity}},{arrayFilters:[{"v.sku":x.sku}]}); await syncSkuStock(x.productId,x.sku); } return res.status(409).json({success:false,message:"Insufficient stock for "+(product.title||product.name)}); }
       changed.push({productId:product._id,sku,quantity:item.quantity});
+      await syncSkuStock(product._id,sku);
       const line=price*item.quantity;subtotal+=line;
       const commission=10,commissionAmount=line*commission/100;
       orderItems.push({productId:product._id,seller:product.seller,title:product.title||product.name,price,quantity:item.quantity,thumbnail:product.thumbnail||product.images?.[0]?.url||"",variantSku:sku,variantName:variant.name||"",size:variant.attributes?.get?.("size")||variant.attributes?.size||"",color:variant.attributes?.get?.("color")||variant.attributes?.color||"",commission,commissionAmount,sellerEarning:line-commissionAmount});
@@ -106,7 +118,7 @@ exports.createOrder = async (req, res) => {
     const order=await Order.create({user:req.user._id,customer,items:orderItems,subtotal,shippingFee,discount:0,totalAmount,paymentMethod,paymentStatus:paymentMethod==="COD"?"PENDING":"INITIATED",status:"Pending",estimatedDelivery,statusHistory:[{status:"Pending",updatedAt:new Date()}]});
     return res.status(201).json(order);
   } catch(error) {
-    for(const x of changed) { try { await Product.updateOne({_id:x.productId},{$inc:{"variants.$[v].stock":x.quantity,totalStock:x.quantity}},{arrayFilters:[{"v.sku":x.sku}]}); } catch(rollbackError) { console.error("Stock rollback failed",rollbackError); } }
+    for(const x of changed) { try { await Product.updateOne({_id:x.productId},{$inc:{"variants.$[v].stock":x.quantity,totalStock:x.quantity}},{arrayFilters:[{"v.sku":x.sku}]}); await syncSkuStock(x.productId,x.sku); } catch(rollbackError) { console.error("Stock rollback failed",rollbackError); } }
     console.error("Create Order Error:",error);
     return res.status(error.statusCode||500).json({success:false,message:error.statusCode?error.message:"Order creation failed"});
   }
