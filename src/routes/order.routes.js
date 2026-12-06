@@ -15,6 +15,7 @@ const {
   cancelOrder,
   requestReturn,
   downloadInvoice,
+  getPaymentConfig,
   createRazorpayOrder,
   verifyRazorpayPayment,
   refundPayment,
@@ -77,6 +78,8 @@ router.get(
 /* ======================================================
    RAZORPAY
 ====================================================== */
+
+router.get("/payment-config",...customerAccess,getPaymentConfig);
 
 /* CREATE PAYMENT ORDER */
 router.post(
