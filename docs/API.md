@@ -113,3 +113,27 @@ Seller-created products remain unavailable publicly until approved by an adminis
 ### Standard error handling
 
 Validation failures return HTTP 400 or 422 with a JSON `message`; unauthenticated requests return 401; unauthorized role/ownership requests return 403 or 404; missing resources return 404; stock conflicts return 409; unexpected errors return 500 with a generic production message. Clients must treat non-2xx responses as failures and must not assume a write succeeded unless the API confirms it.
+
+
+### Seller workspace APIs (approved seller only)
+
+All routes below are mounted under `/api/seller`. Each request requires the authenticated seller role and `sellerStatus=approved`. The server derives the seller ID from the verified session; do not send a seller ID in request bodies.
+
+| Method | Endpoint | Request | Success response |
+|---|---|---|---|
+| GET / PATCH | `/seller/profile` | PATCH: `{storeName,description,contactEmail,contactPhone,gstin}` | Current or updated seller store |
+| GET | `/seller/dashboard` | No body | Seller-scoped product/order KPIs, delivered gross, commission and net earnings |
+| GET | `/seller/analytics?year=YYYY` | Year query | Monthly seller-only delivered sales and commission totals |
+| GET | `/seller/products` | Pagination where supported | Own product listings |
+| GET | `/seller/products/:id` | Product ID | Only an owned product |
+| PUT / DELETE / PATCH | `/seller/products/:id` | PUT: allowed product fields; PATCH uses `/toggle` | Updated/soft-deleted own listing; edits return to pending admin review |
+| POST | `/seller/upload` | Multipart `images` (max 6, 5 MB each) | Cloudinary image URLs and public IDs |
+| GET / PATCH | `/seller/inventory`, `/seller/inventory/adjust` | PATCH: `{productId,sku,quantity,reason}` | Own variant inventory and stock movement |
+| GET / PATCH | `/seller/orders`, `/seller/orders/:id/status` | PATCH: permitted next status | Only the seller's own order lines |
+| POST | `/seller/orders/:id/cancel` | No body | Cancels only the seller's unshipped lines and restores their stock |
+| GET / PATCH | `/seller/reviews`, `/seller/reviews/:id/reply` | PATCH: `{message}` | Reviews for own products; seller reply |
+| GET / PATCH | `/seller/returns`, `/seller/returns/:id` | PATCH: `{status:"approved"|"rejected"|"pickup_scheduled",resolution?}` | Own return requests; no direct refund authority |
+| GET / PATCH | `/seller/notifications`, `/seller/notifications/:id/read`, `/seller/notifications/read-all` | No body | Only notifications addressed to the current seller |
+| GET | `/seller/wallet` | No body | Seller wallet transactions |
+
+Seller product creation is handled by `POST /api/products/seller/create`; all new products are inactive and pending until a Super Admin approves them. Price overrides, discounts and commission values are validated or calculated by the backend. The commission rate is read from the seller's marketplace contract at order creation and snapshotted into each order line. Seller earnings and sales reports aggregate only delivered line items owned by the authenticated seller.
