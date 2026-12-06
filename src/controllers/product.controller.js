@@ -1,8 +1,22 @@
 // src/controllers/product.controller.js
 
 const Product = require("../models/Product");
-const Inventory = require("../models/MarketplaceModels").Inventory;
-const syncInventory = async (product) => Promise.all((product.variants || []).map(v => Inventory.findOneAndUpdate({product:product._id,variantSku:v.sku},{ $set:{seller:product.seller,available:v.stock}, $setOnInsert:{reserved:0,lowStockThreshold:product.lowStockThreshold||5} },{upsert:true,new:true,setDefaultsOnInsert:true})));
+const { Inventory, ProductVariant } = require("../models/MarketplaceModels");
+const syncInventory = async (product) => {
+  const variants=product.variants||[];
+  await Promise.all(variants.map(async v => {
+    const attrs=v.attributes?.toObject?.()||v.attributes||{};
+    await Promise.all([
+      Inventory.findOneAndUpdate({product:product._id,variantSku:v.sku},{$set:{seller:product.seller,available:v.stock},$setOnInsert:{reserved:0,lowStockThreshold:product.lowStockThreshold||5}},{upsert:true,new:true,setDefaultsOnInsert:true}),
+      ProductVariant.findOneAndUpdate({product:product._id,sku:v.sku},{$set:{size:attrs.size||"",color:attrs.color||"",attributes:attrs,price:v.priceOverride,stock:v.stock,isActive:v.isActive!==false}},{upsert:true,new:true,setDefaultsOnInsert:true})
+    ]);
+  }));
+  const skus=variants.map(v=>v.sku);
+  await Promise.all([
+    Inventory.deleteMany({product:product._id,variantSku:{$nin:skus}}),
+    ProductVariant.deleteMany({product:product._id,sku:{$nin:skus}})
+  ]);
+};
 const Category = require("../models/Category");
 const slugify = require("slugify");
 
