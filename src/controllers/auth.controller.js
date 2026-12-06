@@ -80,7 +80,7 @@ const generateToken =
       {
         id: user._id,
 
-        role: user.role,
+        role: user.role === "user" ? "customer" : user.role,
 
         tokenVersion:
           user.tokenVersion,
@@ -107,12 +107,7 @@ const cookieOptions = {
 
   sameSite: "lax",
 
-  maxAge:
-    7 *
-    24 *
-    60 *
-    60 *
-    1000,
+  maxAge: 8 * 60 * 60 * 1000,
 
   path: "/",
 };
@@ -596,15 +591,12 @@ exports.login =
 
       res.cookie("token", token, cookieOptions);
       setCsrfCookie(res);
+      setCsrfCookie(res);
 
       return res.json({
         success: true,
 
-        message:
-          "Login successful",
-
-        token,
-
+        message: "Login successful",
         user: {
           _id:
             user._id,
@@ -618,8 +610,7 @@ exports.login =
           email:
             user.email,
 
-          role:
-            user.role,
+          role: user.role === "user" ? "customer" : user.role,
 
           sellerStatus:
             user.sellerStatus,
@@ -678,8 +669,7 @@ exports.getMe =
         email:
           user.email,
 
-        role:
-          user.role,
+        role: user.role === "user" ? "customer" : user.role,
 
         sellerStatus:
           user.sellerStatus,
@@ -786,24 +776,11 @@ exports.updateProfile =
    LOGOUT
 ====================================================== */
 
-exports.logout =
-  (req, res) => {
+exports.logout = async (req, res) => {
+    await User.updateOne({ _id: req.user._id }, { $inc: { tokenVersion: 1 } });
 
-    res.cookie(
-      "token",
-      "",
-      {
-        httpOnly: true,
-
-        expires:
-          new Date(0),
-
-        sameSite:
-          "lax",
-
-        path: "/",
-      }
-    );
+    res.clearCookie("token", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/" });
+    clearCsrfCookie(res);
 
     return res.json({
       success: true,
@@ -873,9 +850,7 @@ exports.forgotPassword =
 
       user.resetOtpAttempts = 0;
 
-      user.resetPasswordAllowed =
-        false;
-
+      user.resetPasswordAllowed = false;
       await user.save();
 
       if (user.email) {
@@ -968,10 +943,8 @@ exports.verifyResetOtp =
           .update(otp)
           .digest("hex");
 
-      if (
-        user.resetOtpCode !==
-        hash
-      ) {
+      if (user.resetOtpAttempts >= 5) return res.status(429).json({ message: "Too many OTP attempts" });
+      if (user.resetOtpCode !== hash) {
 
         user.resetOtpAttempts += 1;
 
