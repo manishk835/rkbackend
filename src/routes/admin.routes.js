@@ -342,4 +342,54 @@ router.post(
    EXPORT
 ====================================================== */
 
+
+/* SUPER ADMIN CONTROL PLANE — every endpoint is authenticated and permission-guarded */
+const guard = permission => requireAdminPermission(permission);
+router.get("/control/products", guard("products.manage"), adminMgmt.products);
+router.patch("/control/products/:id", guard("products.manage"), adminMgmt.productUpdate);
+router.put("/control/products/:id/approve", guard("products.manage"), adminMgmt.productApprove);
+router.put("/control/products/:id/reject", guard("products.manage"), adminMgmt.productReject);
+router.delete("/control/products/:id", guard("products.manage"), adminMgmt.productRemove);
+router.get("/control/inventory", guard("inventory.manage"), adminMgmt.inventory);
+router.patch("/control/inventory/adjust", guard("inventory.manage"), adminMgmt.inventoryAdjust);
+
+router.get("/control/categories", guard("categories.manage"), adminMgmt.categories);
+router.post("/control/categories", guard("categories.manage"), adminMgmt.categoryCreate);
+router.patch("/control/categories/:id", guard("categories.manage"), adminMgmt.categoryUpdate);
+router.delete("/control/categories/:id", guard("categories.manage"), adminMgmt.categoryDelete);
+router.get("/control/brands", guard("brands.manage"), adminMgmt.brands);
+router.post("/control/brands", guard("brands.manage"), adminMgmt.brandCreate);
+router.patch("/control/brands/:id", guard("brands.manage"), adminMgmt.brandUpdate);
+router.delete("/control/brands/:id", guard("brands.manage"), adminMgmt.brandDelete);
+
+router.get("/control/sellers", guard("sellers.manage"), adminMgmt.sellers);
+router.patch("/control/sellers/:id/status", guard("sellers.manage"), adminMgmt.sellerStatus);
+router.get("/control/sellers/:id/performance", guard("sellers.manage"), adminMgmt.sellerPerformance);
+router.get("/control/customers", guard("customers.manage"), adminMgmt.customers);
+router.patch("/control/customers/:id/block", guard("customers.manage"), adminMgmt.customerBlock);
+
+router.get("/control/orders", guard("orders.manage"), adminMgmt.orders);
+router.get("/control/orders/:id", guard("orders.manage"), adminMgmt.orderDetail);
+router.patch("/control/orders/:id/status", guard("orders.manage"), adminMgmt.orderStatus);
+
+router.get("/control/finance/summary", guard("finance.read"), adminMgmt.financeSummary);
+router.get("/control/finance/payments", guard("finance.read"), adminMgmt.payments);
+router.get("/control/finance/withdrawals", guard("payouts.manage"), adminMgmt.withdrawals);
+router.patch("/control/finance/withdrawals/:id", guard("payouts.manage"), adminMgmt.withdrawalStatus);
+router.get("/control/returns", guard("returns.manage"), adminMgmt.returns);
+router.patch("/control/returns/:id", guard("returns.manage"), adminMgmt.returnUpdate);
+
+router.get("/control/coupons", guard("coupons.manage"), adminMgmt.coupons);
+router.post("/control/coupons", guard("coupons.manage"), adminMgmt.couponCreate);
+router.patch("/control/coupons/:id", guard("coupons.manage"), adminMgmt.couponUpdate);
+router.get("/control/banners", guard("website.manage"), adminMgmt.banners);
+router.post("/control/banners", guard("website.manage"), adminMgmt.bannerCreate);
+router.patch("/control/banners/:id", guard("website.manage"), adminMgmt.bannerUpdate);
+router.delete("/control/banners/:id", guard("website.manage"), adminMgmt.bannerDelete);
+
+router.get("/control/permissions", guard("system.manage"), adminMgmt.permissions);
+router.get("/control/audit-logs", guard("audit.read"), adminMgmt.auditLogs);
+router.get("/control/notifications", guard("system.manage"), adminMgmt.adminNotifications);
+router.post("/control/notifications/broadcast", guard("notifications.send"), adminMgmt.broadcast);
+
 module.exports = router;
