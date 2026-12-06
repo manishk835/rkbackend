@@ -1510,7 +1510,8 @@ exports.adminRefundReturn = async (req,res) => {
     if(order.paymentMethod!=="RAZORPAY"||!order.razorpay?.paymentId||!["PAID","REFUNDED"].includes(order.paymentStatus)) return res.status(409).json({success:false,message:"This payment requires a separately confirmed manual refund; automated refund was not attempted"});
     const item=order.items.find(x=>String(x.productId)===String(request.product)&&String(x.variantSku)===String(request.variantSku));
     if(!item||request.quantity>item.quantity) return res.status(409).json({success:false,message:"Return quantity does not match the purchased order line"});
-    const product=await Product.findById(request.product);\n    if(!product||!product.variants.some(v=>v.sku===request.variantSku)) return res.status(409).json({success:false,message:"The returned product variant is no longer available for stock restoration"});\n    const amount=Math.round(Number(item.price)*Number(request.quantity)*100)/100;
+    const product=await Product.findById(request.product);
+    if(!product||!product.variants.some(v=>v.sku===request.variantSku)) return res.status(409).json({success:false,message:"The returned product variant is no longer available for stock restoration"});\n    const amount=Math.round(Number(item.price)*Number(request.quantity)*100)/100;
     if(!Number.isFinite(amount)||amount<=0) return res.status(422).json({success:false,message:"Refund amount could not be calculated"});
     const payment=await Payment.findOne({order:order._id});
     const previousRefund=Number(payment?.refundAmount)||0;
