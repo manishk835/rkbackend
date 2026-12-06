@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const router = express.Router();
 
 const Order = require("../models/Order");
+const Payment = require("../models/MarketplaceModels").Payment;
 
 /* ======================================================
    RAZORPAY WEBHOOK
@@ -208,6 +209,7 @@ const Order = require("../models/Order");
         });
 
         await order.save();
+        await Payment.findOneAndUpdate({providerOrderId:payment.order_id},{$set:{order:order._id,user:order.user,provider:"razorpay",providerPaymentId:payment.id,amount:Number(payment.amount)/100,currency:payment.currency,status:"captured",signatureVerified:true,webhookEventId:event.id,method:payment.method}},{upsert:true,new:true,setDefaultsOnInsert:true});
 
         console.log(
           `Payment captured for order ${order._id}`
@@ -236,6 +238,7 @@ const Order = require("../models/Order");
           });
 
           await order.save();
+          await Payment.findOneAndUpdate({providerOrderId:payment.order_id},{$set:{order:order._id,user:order.user,provider:"razorpay",providerPaymentId:payment.id,amount:Number(payment.amount)/100,currency:payment.currency,status:"failed",failureReason:payment.error_description||"Payment failed",webhookEventId:event.id}},{upsert:true,new:true,setDefaultsOnInsert:true});
         }
       } else {
         // Other valid Razorpay events are acknowledged.
