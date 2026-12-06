@@ -412,6 +412,11 @@ exports.resendOtp =
         });
       }
 
+      // Match the cooldown enforced by User.generateOTP().
+      if (user.otpExpires && new Date(user.otpExpires).getTime() > Date.now() - 30000) {
+        return res.status(429).json({ message: "Please wait before requesting OTP again" });
+      }
+
       const otp =
         user.generateOTP();
 
@@ -792,20 +797,19 @@ exports.forgotPassword =
   async (req, res) => {
     try {
 
-      const { phone } =
-        req.body;
+      const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
+      const phone = typeof req.body.phone === "string" ? req.body.phone.trim() : "";
+      const identifier = email || phone;
 
-      if (!phone) {
-        return res.status(400).json({
-          message:
-            "Phone required",
-        });
+      if (!identifier) {
+        return res.status(400).json({ message: "Email or phone required" });
       }
 
-      const user =
-        await User.findOne({
-          phone,
-        });
+      const user = await User.findOne(
+        /^\\S+@\\S+\\.\\S+$/.test(identifier)
+          ? { email: identifier }
+          : { phone: identifier }
+      );
 
       /* ================= SAFE RESPONSE ================= */
 
@@ -884,25 +888,20 @@ exports.verifyResetOtp =
   async (req, res) => {
     try {
 
-      const {
-        phone,
-        otp,
-      } = req.body;
+      const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
+      const phone = typeof req.body.phone === "string" ? req.body.phone.trim() : "";
+      const identifier = email || phone;
+      const otp = String(req.body.otp || "").trim();
 
-      if (
-        !phone ||
-        !otp
-      ) {
-        return res.status(400).json({
-          message:
-            "Phone and OTP required",
-        });
+      if (!identifier || !otp) {
+        return res.status(400).json({ message: "Email/phone and OTP required" });
       }
 
-      const user =
-        await User.findOne({
-          phone,
-        });
+      const user = await User.findOne(
+        /^\\S+@\\S+\\.\\S+$/.test(identifier)
+          ? { email: identifier }
+          : { phone: identifier }
+      );
 
       if (!user) {
         return res.status(400).json({
@@ -922,18 +921,18 @@ exports.verifyResetOtp =
         });
       }
 
-      const hash =
-        crypto
-          .createHash(
-            "sha256"
-          )
-          .update(otp)
-          .digest("hex");
+      const hash = crypto.createHash("sha256").update(String(otp)).digest("hex");
 
-      if (user.resetOtpAttempts >= 5) return res.status(429).json({ message: "Too many OTP attempts" });
+      if ((user.resetOtpAttempts || 0) >= 5) {
+        return res.status(429).json({ message: "Too many OTP attempts" });
+      }
+
       const savedHash = Buffer.from(user.resetOtpCode || "", "hex");
       const candidateHash = Buffer.from(hash, "hex");
-      const validOtp = savedHash.length === candidateHash.length && crypto.timingSafeEqual(savedHash, candidateHash);
+      const validOtp =
+        savedHash.length === candidateHash.length &&
+        savedHash.length > 0 &&
+        crypto.timingSafeEqual(savedHash, candidateHash);
       if (!validOtp) {
 
         user.resetOtpAttempts += 1;
@@ -986,17 +985,20 @@ exports.resetPassword =
   async (req, res) => {
     try {
 
-      const {
-        phone,
-        password,
-      } = req.body;
+      const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
+      const phone = typeof req.body.phone === "string" ? req.body.phone.trim() : "";
+      const identifier = email || phone;
+      const { password } = req.body;
 
-      const user =
-        await User.findOne({
-          phone,
-        }).select(
-          "+password"
-        );
+      if (!identifier || typeof password !== "string" || password.length < 8) {
+        return res.status(400).json({ message: "Email/phone and a password of at least 8 characters are required" });
+      }
+
+      const user = await User.findOne(
+        /^\\S+@\\S+\\.\\S+$/.test(identifier)
+          ? { email: identifier }
+          : { phone: identifier }
+      ).select("+password");
 
       if (!user) {
         return res.status(400).json({
