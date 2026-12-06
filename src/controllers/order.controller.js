@@ -7,7 +7,7 @@ const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const Product = require("../models/Product");
 const WalletTransaction = require("../models/WalletTransaction");
-const { Payment, ProductVariant, Inventory, ReturnRequest } = require("../models/MarketplaceModels");
+const { Payment, ProductVariant, Inventory, ReturnRequest, OrderItem } = require("../models/MarketplaceModels");
 
 const Razorpay = require("razorpay");
 const crypto = require("crypto");
@@ -116,6 +116,8 @@ exports.createOrder = async (req, res) => {
     const shippingFee=subtotal>=999?0:49,totalAmount=subtotal+shippingFee;
     const estimatedDelivery=new Date(Date.now()+5*86400000);
     const order=await Order.create({user:req.user._id,customer,items:orderItems,subtotal,shippingFee,discount:0,totalAmount,paymentMethod,paymentStatus:paymentMethod==="COD"?"PENDING":"INITIATED",status:"Pending",estimatedDelivery,statusHistory:[{status:"Pending",updatedAt:new Date()}]});
+    try { await OrderItem.insertMany(order.items.map(i=>({order:order._id,product:i.productId,seller:i.seller,variantSku:i.variantSku,title:i.title,thumbnail:i.thumbnail,quantity:i.quantity,unitPrice:i.price,lineTotal:i.price*i.quantity,status:"placed"}))); }
+    catch(syncError) { console.error("Normalized order item sync failed:",syncError); }
     return res.status(201).json(order);
   } catch(error) {
     for(const x of changed) { try { await Product.updateOne({_id:x.productId},{$inc:{"variants.$[v].stock":x.quantity,totalStock:x.quantity}},{arrayFilters:[{"v.sku":x.sku}]}); await syncSkuStock(x.productId,x.sku); } catch(rollbackError) { console.error("Stock rollback failed",rollbackError); } }
@@ -322,6 +324,7 @@ exports.updateOrderStatus = async (req, res) => {
     }
 
     await order.save();
+    await OrderItem.updateMany({order:order._id},{$set:{status:status==="Pending"?"placed":status.toLowerCase()}});
 
     return res.json(order);
 
@@ -557,6 +560,7 @@ exports.cancelOrder = async (req, res) => {
     });
 
     await order.save();
+    await OrderItem.updateMany({order:order._id},{$set:{status:"cancelled"}});
 
     return res.json(order);
 
