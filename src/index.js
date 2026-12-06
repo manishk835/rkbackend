@@ -204,7 +204,7 @@ app.use(
     allowedHeaders:
       [
         "Content-Type",
-        "Authorization",
+        "Authorization",\n      "X-CSRF-Token",
       ],
   })
 );
