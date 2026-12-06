@@ -79,7 +79,7 @@ router.get(
    RAZORPAY
 ====================================================== */
 
-router.get("/payment-config",...customerAccess,getPaymentConfig);
+router.get("/razorpay/config",...customerAccess,getPaymentConfig);
 
 /* CREATE PAYMENT ORDER */
 router.post(
