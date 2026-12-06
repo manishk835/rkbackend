@@ -594,7 +594,7 @@ const getAllUsers = async (
     }
 
     const users = await User.find(query)
-      .select("-password")
+      .select("name email phone role sellerStatus isBlocked isVerified createdAt lastLogin")
       .sort({
         createdAt: -1,
       })
