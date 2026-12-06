@@ -1,6 +1,7 @@
 // src/controllers/product.controller.js
 
 const Product = require("../models/Product");
+const Notification = require("../models/Notification");
 const { Inventory, ProductVariant } = require("../models/MarketplaceModels");
 const syncInventory = async (product) => {
   const variants=product.variants||[];
@@ -856,6 +857,7 @@ exports.approveProduct = async (
       });
     }
 
+    await Notification.create({user:product.seller,title:"Product approved",message:"Your product "+(product.title||product.name)+" has been approved and is now eligible to appear in the marketplace.",type:"product",link:"/seller/products",data:{productId:product._id}});
     return res.json({
       message: "Product approved",
       product,
