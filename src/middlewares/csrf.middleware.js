@@ -24,15 +24,19 @@ exports.setCsrfCookie = (res) => {
 };
 
 exports.clearCsrfCookie = (res) => {
-  res.clearCookie(COOKIE_NAME, { path: "/", sameSite: "strict", secure: process.env.NODE_ENV === "production" });
+  res.clearCookie(COOKIE_NAME, {
+    path: "/",
+    sameSite: "strict",
+    secure: process.env.NODE_ENV === "production",
+  });
 };
 
 exports.requireCsrf = (req, res, next) => {
-  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();\n  if (req.originalUrl.startsWith("/api/webhook")) return next();
+  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+  if (req.originalUrl && req.originalUrl.startsWith("/api/webhook")) return next();
 
-  // Explicit bearer-token clients do not rely on ambient browser cookies.
-  const auth = req.headers.authorization || "";
-  if (auth.startsWith("Bearer ") && !req.cookies?.token && !req.cookies?.admin_token) return next();
+  // Public endpoints and bearer-only clients do not rely on ambient cookies.
+  if (!req.cookies?.token && !req.cookies?.admin_token) return next();
 
   const cookieToken = req.cookies?.[COOKIE_NAME];
   const headerToken = req.get(HEADER_NAME);
