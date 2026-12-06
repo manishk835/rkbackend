@@ -489,6 +489,9 @@ exports.updateSellerProduct =
         }
       );
 
+      if (product.originalPrice !== undefined && product.originalPrice !== null && Number(product.originalPrice) < Number(product.price)) return res.status(422).json({message:"Original price cannot be lower than selling price"});
+      product.discountPercent = Number(product.originalPrice) > Number(product.price) ? Math.round(((Number(product.originalPrice)-Number(product.price))/Number(product.originalPrice))*100) : 0;
+
       /* ================= RECALCULATE STOCK ================= */
 
       if (
